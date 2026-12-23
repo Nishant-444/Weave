@@ -4,8 +4,8 @@ LLM streaming layer with automatic provider fallback.
 Both Gemini and Groq expose chat/streaming APIs, so this module wraps
 them behind one function: `stream_llm_response`. Gemini is tried first
 (config-driven, not hardcoded); if it fails *before yielding any tokens*
--- the normal shape of a 429 quota error -- we transparently retry the
-same prompt on Groq instead.
+-- the normal shape of a 429 quota or 503 overload error -- we
+transparently retry the same prompt on Groq instead.
 
 Deliberately does NOT swap providers mid-stream: if Gemini dies after
 already sending part of an answer, splicing in Groq's continuation
@@ -20,15 +20,18 @@ from app.core.config import get_settings
 
 logger = logging.getLogger("uvicorn.error")
 
-# Both SDKs raise different exception classes for a quota error, but the
+# Both SDKs raise different exception classes for these errors, but the
 # message text reliably contains one of these. Matching on text instead
 # of exception type keeps this working even if the SDKs change versions.
-QUOTA_ERROR_MARKERS = ("429", "RESOURCE_EXHAUSTED", "rate limit", "quota", "exhausted")
+FAILOVER_ERROR_MARKERS = (
+    "429", "RESOURCE_EXHAUSTED", "rate limit", "quota", "exhausted",  # out of quota
+    "503", "UNAVAILABLE", "overloaded",  # provider temporarily overloaded
+)
 
 
-def _looks_like_quota_error(exc: Exception) -> bool:
+def _should_fail_over(exc: Exception) -> bool:
     text = str(exc).lower()
-    return any(marker.lower() in text for marker in QUOTA_ERROR_MARKERS)
+    return any(marker.lower() in text for marker in FAILOVER_ERROR_MARKERS)
 
 
 async def _stream_gemini(prompt: str, system_prompt: str) -> AsyncIterator[str]:
@@ -73,7 +76,7 @@ async def _stream_groq(prompt: str, system_prompt: str) -> AsyncIterator[str]:
 
 async def stream_llm_response(prompt: str, system_prompt: str = "") -> AsyncIterator[str]:
     """Single entrypoint the /chat route calls. Tries Gemini; falls back
-    to Groq automatically on a pre-stream quota failure."""
+    to Groq automatically on a pre-stream quota or overload failure."""
     settings = get_settings()
     tokens_yielded = False
 
@@ -89,7 +92,7 @@ async def stream_llm_response(prompt: str, system_prompt: str = "") -> AsyncIter
         if not settings.groq_api_key or not settings.groq_api_key.get_secret_value():
             logger.warning("No GROQ_API_KEY configured for fallback; re-raising.")
             raise  # no fallback configured -- nothing else to try
-        if not _looks_like_quota_error(exc):
+        if not _should_fail_over(exc):
             raise  # a real bug shouldn't be masked as a "provider switch"
 
         logger.info(f"Failing over to Groq model: {settings.groq_model_name}")
@@ -99,7 +102,7 @@ async def stream_llm_response(prompt: str, system_prompt: str = "") -> AsyncIter
 
 
 async def generate_llm_text(prompt: str, system_prompt: str = "") -> str:
-    """Non-streaming text generation with automatic Gemini -> Groq quota fallback."""
+    """Non-streaming text generation with automatic Gemini -> Groq quota/overload fallback."""
     settings = get_settings()
     try:
         from google import genai
@@ -113,7 +116,7 @@ async def generate_llm_text(prompt: str, system_prompt: str = "") -> str:
         return res.text or ""
     except Exception as exc:
         logger.warning(f"Gemini text generation failed: {exc}")
-        if not settings.groq_api_key or not settings.groq_api_key.get_secret_value() or not _looks_like_quota_error(exc):
+        if not settings.groq_api_key or not settings.groq_api_key.get_secret_value() or not _should_fail_over(exc):
             raise
         logger.info(f"Failing over text generation to Groq model: {settings.groq_model_name}")
         from groq import AsyncGroq

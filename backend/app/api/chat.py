@@ -44,21 +44,21 @@ async def chat_endpoint(payload: ChatRequest):
             }),
         }
 
-        # Select engine path
-        if routing_decision.route == "sql":
-            token_stream, citations = await stream_sql_aggregation(query, collection_id)
-        else:
-            token_stream, citations = await stream_semantic_rag(query, collection_id)
-
-        # Event 2: Stream tokens as they arrive from LLM
         try:
+            # Select engine path (retrieval and SQL generation can fail before any token)
+            if routing_decision.route == "sql":
+                token_stream, citations = await stream_sql_aggregation(query, collection_id)
+            else:
+                token_stream, citations = await stream_semantic_rag(query, collection_id)
+
+            # Event 2: Stream tokens as they arrive from LLM
             async for token in token_stream:
                 yield {
                     "event": "token",
                     "data": json.dumps({"token": token}),
                 }
         except Exception as e:
-            logger.error(f"Error during LLM streaming: {e}")
+            logger.error(f"Error while answering query: {e}")
             yield {
                 "event": "error",
                 "data": json.dumps({"error": str(e)}),
