@@ -38,3 +38,6 @@ docs/gemini-code-*.sh
 
 # Local deployment guide
 DEPLOYMENT.md
+
+# Python build metadata
+*.egg-info/
