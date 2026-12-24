@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from typing import AsyncGenerator, Dict, List, Tuple
+import re
+from typing import AsyncGenerator, Dict, List, Literal, Optional, Tuple
 from uuid import UUID
 
 from app.core.database import db
@@ -9,6 +10,15 @@ from app.services.embedding import embedding_service
 from app.llm import stream_llm_response
 
 logger = logging.getLogger("uvicorn.error")
+
+
+def structural_intent(query: str) -> Optional[Literal["front_matter", "outline"]]:
+    """Detect questions about a document's authorship or structure, which vector search misses."""
+    if re.search(r"\b(authors?|wrote|written by)\b", query, re.IGNORECASE):
+        return "front_matter"
+    if re.search(r"\b(chapters?|table of contents|outline)\b", query, re.IGNORECASE):
+        return "outline"
+    return None
 
 
 async def retrieve_semantic_chunks(
@@ -46,33 +56,22 @@ async def retrieve_semantic_chunks(
     """
     vector_records = await db.fetch_all(sql, vector_str, collection_id, top_k)
 
-    # 3. Keyword / Structural Enrichment
-    lower_query = query.lower()
+    # 3. Structural Enrichment
     structural_records: List[Dict] = []
-
-    if any(w in lower_query for w in ["author", "wrote", "who is", "creator", "writer"]):
-        # Fetch front-matter & author bio chunks
+    intent = structural_intent(query)
+    if intent:
+        # The outline also looks for a table of contents, and puts it before the opening pages
         structural_records = await db.fetch_all(
             """
             SELECT c.id, c.document_id, c.collection_id, c.source_file, c.type, c.page_num, c.char_offset, c.content, 0.95 as similarity
             FROM chunks c
-            WHERE c.collection_id = $1 AND (c.page_num IN (1, 2, 3, 4, 5, 706, 707, 708) OR c.content ILIKE '%author%' OR c.content ILIKE '%gayle%')
-            ORDER BY c.page_num ASC
+            WHERE c.collection_id = $1 AND c.type = 'pdf'
+              AND (c.page_num <= 3 OR ($2 AND c.content ILIKE '%table of contents%'))
+            ORDER BY ($2 AND c.content ILIKE '%table of contents%') DESC, c.page_num ASC
             LIMIT 4;
             """,
             collection_id,
-        )
-    elif any(w in lower_query for w in ["content", "contents", "chapter", "chapters", "table of contents", "topics", "outline", "summary"]):
-        # Fetch Table of Contents & introductory structure
-        structural_records = await db.fetch_all(
-            """
-            SELECT c.id, c.document_id, c.collection_id, c.source_file, c.type, c.page_num, c.char_offset, c.content, 0.95 as similarity
-            FROM chunks c
-            WHERE c.collection_id = $1 AND (c.page_num BETWEEN 6 AND 12 OR c.content ILIKE '%Chapter %' OR c.content ILIKE '%Table of Contents%')
-            ORDER BY c.page_num ASC
-            LIMIT 8;
-            """,
-            collection_id,
+            intent == "outline",
         )
 
     # 4. Merge and deduplicate by chunk ID

@@ -28,23 +28,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const suggestedPrompts = [
     {
-      title: "Book Authors (PDFs)",
-      query: "Who is the author of both the books?",
+      title: "Summary (PDF)",
+      query: "Summarize the main points of my documents",
       type: "semantic",
     },
     {
-      title: "Algorithm Techniques (PDF)",
-      query: "What are the common algorithmic problem solving techniques?",
+      title: "Author (PDF)",
+      query: "Who is the author?",
       type: "semantic",
     },
     {
-      title: "Financial Aggregation (CSV)",
-      query: "What is the total revenue and average operating margin for Apex Systems across all quarters?",
+      title: "Column Totals (CSV)",
+      query: "What is the total of each numeric column?",
       type: "sql",
     },
     {
-      title: "Multi-Condition Ranking (CSV)",
-      query: "Which top 3 companies had the highest R&D spend in 2024?",
+      title: "Top Rows (CSV)",
+      query: "What are the top 5 rows by the largest numeric column?",
       type: "sql",
     },
   ];
@@ -76,8 +76,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const parseInlineCitations = (text: string, citations?: Citation[]) => {
     if (!text) return text;
 
-    // Normalize any OpenAI internal grounding markers like 【4†L1-L4】 into clean [4]
-    const normalizedText = text.replace(/【(\d+)[^】]*】/g, "[$1]");
+    // Normalize any OpenAI internal grounding markers like 【4†L1-L4】 into clean [4],
+    // and split grouped citations like [1, 3] into [1][3]
+    const normalizedText = text
+      .replace(/【(\d+)[^】]*】/g, "[$1]")
+      .replace(/\[(\d+(?:\s*,\s*\d+)+)\]/g, (_, ids: string) =>
+        ids.split(",").map((id) => `[${id.trim()}]`).join("")
+      );
 
     if (!citations || citations.length === 0) return normalizedText;
 
