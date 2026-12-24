@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.database import db
 from app.services.csv_parser import parse_csv_bytes
 from app.services.embedding import embedding_service
+from app.services.insights import save_csv_insights
 from app.services.job_manager import job_manager
 
 logger = logging.getLogger("uvicorn.error")
@@ -26,7 +27,8 @@ async def process_csv_document(
     1. Parsing: Parse CSV, sanitize column headers, infer PostgreSQL data types.
     2. Path B (SQL Aggregation): Dynamically create typed PostgreSQL table and batch-insert raw rows.
     3. Path A (Semantic Search): Serialize rows into natural language sentences, batch embed (384-dim), store in chunks table.
-    4. Done: Register table metadata in csv_tables and update document status.
+    4. Insights: Save the row count, totals and averages for the dashboard cards.
+    5. Done: Register table metadata in csv_tables and update document status.
     """
     try:
         # --- Stage 1: Parsing ---
@@ -165,13 +167,24 @@ async def process_csv_document(
             chunk_insert_records,
         )
 
+        # --- Stage 5: Insights ---
+        await job_manager.emit_event(
+            job_id=job_id,
+            stage="extracting_insights",
+            progress_percent=92,
+            message="Calculating key metrics...",
+            total_pages=total_rows,
+            total_chunks=total_rows,
+        )
+        await save_csv_insights(document_id, collection_id, dynamic_table_name, col_defs)
+
         # Mark document completed
         await db.execute(
             "UPDATE documents SET status = 'completed' WHERE id = $1;",
             UUID(document_id),
         )
 
-        # --- Stage 5: Done ---
+        # --- Stage 6: Done ---
         await job_manager.emit_event(
             job_id=job_id,
             stage="done",

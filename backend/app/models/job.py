@@ -1,7 +1,7 @@
 from typing import Optional, Literal
 from pydantic import BaseModel, Field
 
-JobStage = Literal["queued", "parsing", "chunking", "embedding", "storing", "done", "failed"]
+JobStage = Literal["queued", "parsing", "chunking", "embedding", "storing", "extracting_insights", "done", "failed"]
 
 
 class JobProgressEvent(BaseModel):

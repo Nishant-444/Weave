@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.database import db
 from app.services.pdf_parser import extract_pdf_text_by_pages, chunk_extracted_pages
 from app.services.embedding import embedding_service
+from app.services.insights import save_pdf_insights
 from app.services.job_manager import job_manager
 
 logger = logging.getLogger("uvicorn.error")
@@ -27,7 +28,8 @@ async def process_pdf_document(
     3. Chunking: Slide-window chunking strictly bound to source page numbers.
     4. Batch Embedding: Generate 384-dimensional vector embeddings with sentence-transformers.
     5. Storage: Insert chunks and vectors into Postgres/pgvector chunks table.
-    6. Done: Update document status and emit final progress event.
+    6. Insights: Save key metrics for the dashboard cards.
+    7. Done: Update document status and emit final progress event.
     """
     try:
         # --- Stage 1: Parsing ---
@@ -154,13 +156,24 @@ async def process_pdf_document(
             chunk_insert_records,
         )
 
+        # --- Stage 5: Insights ---
+        await job_manager.emit_event(
+            job_id=job_id,
+            stage="extracting_insights",
+            progress_percent=92,
+            message="Finding key metrics...",
+            total_pages=total_pages,
+            total_chunks=total_chunks,
+        )
+        await save_pdf_insights(document_id, collection_id, chunks)
+
         # Update document status to completed
         await db.execute(
             "UPDATE documents SET status = 'completed' WHERE id = $1;",
             UUID(document_id),
         )
 
-        # --- Stage 5: Done ---
+        # --- Stage 6: Done ---
         await job_manager.emit_event(
             job_id=job_id,
             stage="done",
