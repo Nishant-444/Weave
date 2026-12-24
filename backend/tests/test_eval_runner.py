@@ -9,6 +9,8 @@ import httpx
 
 from evals import run
 
+HISTORY = [{"role": "user", "content": "How many shops?"}, {"role": "assistant", "content": "35 [1]"}]
+
 CASES = [
     {
         "id": "pdf-fact-1", "question": "How many shops?", "route": "semantic", "must_include": ["35"],
@@ -17,6 +19,7 @@ CASES = [
     {
         "id": "csv-lookup-1", "question": "How many units?", "route": "sql", "must_include": ["7"],
         "must_not_include": [], "source_file": "northwind_sales.csv", "page": None,
+        "history": HISTORY,
     },
 ]
 
@@ -49,6 +52,7 @@ class RunnerTests(unittest.TestCase):
     def run_evals(self, chat_replies, ingest_stage="done"):
         """Run against a fake Weave. Each chat reply is a response, or an exception to raise."""
         self.requests = []
+        self.histories = []
         replies = iter(chat_replies)
 
         def handler(request):
@@ -64,7 +68,9 @@ class RunnerTests(unittest.TestCase):
                     ("progress", {"stage": ingest_stage, "error": "bad file"}),
                 )
             if request.url.path == "/chat":
-                self.assertEqual(json.loads(request.read())["collection_id"], "col-1")
+                body = json.loads(request.read())
+                self.assertEqual(body["collection_id"], "col-1")
+                self.histories.append(body["history"])
                 reply = next(replies)
                 if isinstance(reply, Exception):
                     raise reply
@@ -93,6 +99,15 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(saved["complete"])
         self.assertEqual([r["answer"] for r in saved["results"]], ["35 [1]", "7 [1]"])
         self.assert_collection_deleted()
+
+    def test_history_is_sent_and_the_searched_question_is_saved(self):
+        follow_up = sse(
+            ("routing", {"route": "sql", "reason": "test", "standalone_query": "How many units in 2024?"}),
+            *answer_events("sql", "7 [1]", "northwind_sales.csv", None)[1:],
+        )
+        self.run_evals([GOOD_ANSWERS[0], follow_up])
+        self.assertEqual(self.histories, [[], HISTORY])
+        self.assertEqual(self.saved[0]["results"][1]["searched_for"], "How many units in 2024?")
 
     def test_wrong_answer_still_finishes(self):
         wrong = sse(*answer_events("semantic", "36 [1]", "northwind_report.pdf", 4))

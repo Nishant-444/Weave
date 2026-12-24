@@ -581,7 +581,7 @@ Weave/
 │   │   │   └── sql_engine.py        # Text-to-SQL generation & Postgres execution
 │   │   ├── llm.py                   # Dual LLM resilience layer (Gemini -> Groq failover)
 │   │   └── main.py                  # FastAPI application entrypoint & lifespan
-│   ├── evals/                       # 20 questions with known answers, and their scoring
+│   ├── evals/                       # 25 questions with known answers, and their scoring
 │   ├── tests/                       # Unit tests
 │   ├── Dockerfile                   # Production backend container with Tesseract & uv
 │   ├── pyproject.toml               # Project metadata & dependency definitions

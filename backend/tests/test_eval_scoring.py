@@ -76,8 +76,17 @@ class CaseTests(unittest.TestCase):
         groups = Counter(case["id"].rsplit("-", 1)[0] for case in CASES)
         self.assertEqual(groups, {
             "pdf-fact": 8, "csv-calculation": 7, "csv-lookup": 2, "pdf-author": 1, "unanswerable": 2,
+            "pdf-follow-up": 2, "csv-follow-up": 2, "pdf-topic-change": 1,
         })
-        self.assertEqual(len({case["id"] for case in CASES}), 20)
+        self.assertEqual(len({case["id"] for case in CASES}), 25)
+
+    def test_history_does_not_give_away_the_answer(self):
+        for case in CASES:
+            with self.subTest(case=case["id"]):
+                needs_history = "follow-up" in case["id"] or "topic-change" in case["id"]
+                self.assertEqual(bool(case.get("history")), needs_history)
+                for message in case.get("history", []):
+                    self.assertFalse(any(contains(message["content"], text) for text in case["must_include"]))
 
     def test_pdf_answers_are_only_on_the_cited_page(self):
         with pymupdf.open(EVALS_DIR / "fixtures" / "northwind_report.pdf") as pdf:
@@ -111,6 +120,7 @@ class CaseTests(unittest.TestCase):
             by_region[row["region"]] += row["revenue"]
         best_region = max(by_region, key=by_region.get)
         [lookup_units] = find(region="South", product="Trail Helmet", quarter="2024-Q2")
+        [follow_up_units] = find(region="South", product="Trail Helmet", quarter="2024-Q3")
         [lookup_revenue] = find(region="East", product="Cargo Rack", quarter="2025-Q1")
 
         self.assertEqual({c["id"]: c["must_include"] for c in CASES if c["id"].startswith("csv-")}, {
@@ -125,6 +135,8 @@ class CaseTests(unittest.TestCase):
             ))],
             "csv-lookup-1": [str(lookup_units["units"])],
             "csv-lookup-2": [two_places(lookup_revenue["revenue"])],
+            "csv-follow-up-1": [two_places(by_region["South"])],
+            "csv-follow-up-2": [str(follow_up_units["units"])],
         })
 
 
