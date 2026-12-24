@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # embedding model
     embedding_model: str = Field(
         default="all-MiniLM-L6-v2",
-        description="Local sentence-transformers embedding model name",
+        description="Local embedding model name, as listed by fastembed",
     )
     embedding_dimension: int = Field(
         default=384,

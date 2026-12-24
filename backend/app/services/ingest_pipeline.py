@@ -26,7 +26,7 @@ async def process_pdf_document(
     1. Parsing: Extract per-page text via PyMuPDF.
     2. Page Storage: Store page-level full text in document_pages table.
     3. Chunking: Slide-window chunking strictly bound to source page numbers.
-    4. Batch Embedding: Generate 384-dimensional vector embeddings with sentence-transformers.
+    4. Batch Embedding: Generate 384-dimensional vector embeddings with fastembed.
     5. Storage: Insert chunks and vectors into Postgres/pgvector chunks table.
     6. Insights: Save key metrics for the dashboard cards.
     7. Done: Update document status and emit final progress event.
