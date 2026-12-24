@@ -51,6 +51,7 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
     return HealthResponse(
         status=overall_status,
         environment=settings.app_env,
+        demo_mode=settings.demo_mode,
         app_name=settings.app_name,
         database=db_health,
         embedding_model=embedding_model_status,

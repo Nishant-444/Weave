@@ -15,7 +15,9 @@ class Settings(BaseSettings):
     cors_origins: List[str] = Field(
         default=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     )
+    demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
     database_url: str = Field(
+        repr=False,  # holds the password
         description="PostgreSQL / Supabase connection string with pgvector support",
     )
     
