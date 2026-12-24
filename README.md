@@ -288,7 +288,7 @@ GET    /                      - Root service identification endpoint
 
 ### Why Local Embeddings with `fastembed` (`all-MiniLM-L6-v2`)?
 - **Zero Embedding API Costs:** Embedding 1,000+ CSV rows or 700-page textbooks via paid APIs creates recurring latency and API costs.
-- **Fits a Small Server:** ONNX instead of PyTorch keeps the whole backend under 300 MB, with the same vectors as `sentence-transformers`.
+- **Fits a Small Server:** ONNX instead of PyTorch keeps the whole backend near 400 MB on Linux, within a free 512 MB server, with the same vectors as `sentence-transformers`.
 - **Lightweight & Fast:** At ~90MB, `all-MiniLM-L6-v2` runs efficiently on standard CPUs, producing high-quality 384-dimensional dense vectors in batch without GPU requirements.
 
 ### Why Astral `uv` over standard `pip` / `venv`?

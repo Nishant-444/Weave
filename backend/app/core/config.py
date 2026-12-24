@@ -16,6 +16,9 @@ class Settings(BaseSettings):
         default=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     )
     demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
+    chat_daily_limit: int = Field(default=100, ge=1, description="Demo mode: questions per day, for all visitors together")
+    chat_minute_limit: int = Field(default=10, ge=1, description="Demo mode: questions per minute, for all visitors together")
+    max_upload_mb: int = Field(default=20, ge=1, description="Largest accepted upload in MB")
     database_url: str = Field(
         repr=False,  # holds the password
         description="PostgreSQL / Supabase connection string with pgvector support",

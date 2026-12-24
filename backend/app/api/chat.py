@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
+from app.core.usage import UsageLimitReached, claim_chat_request
 from app.models.chat import ChatRequest, RoutingDecision
 from app.services.citations import cited_only
 from app.services.query_router import route_query
@@ -12,6 +13,8 @@ from app.services.sql_engine import stream_sql_aggregation
 
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["chat"])
+
+FAILURE_MESSAGE = "Something went wrong while answering. Please try again."
 
 
 @router.post("/chat", summary="Stream chat response with deterministic citations (SSE)")
@@ -31,8 +34,15 @@ async def chat_endpoint(payload: ChatRequest):
             detail="Query cannot be empty.",
         )
 
-    # 1. Routing classification
-    routing_decision: RoutingDecision = await route_query(query, collection_id, payload.history)
+    try:
+        await claim_chat_request()
+        # 1. Routing classification
+        routing_decision: RoutingDecision = await route_query(query, collection_id, payload.history)
+    except UsageLimitReached as e:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=e.message)
+    except Exception as e:
+        logger.error(f"Error before answering query: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=FAILURE_MESSAGE)
     standalone_query = routing_decision.standalone_query
     logger.info(f"Query '{query}' (searched as '{standalone_query}') routed to '{routing_decision.route}' ({routing_decision.reason})")
 
@@ -66,7 +76,7 @@ async def chat_endpoint(payload: ChatRequest):
             logger.error(f"Error while answering query: {e}")
             yield {
                 "event": "error",
-                "data": json.dumps({"error": str(e)}),
+                "data": json.dumps({"error": FAILURE_MESSAGE}),
             }
             return
 
