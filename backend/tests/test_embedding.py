@@ -1,8 +1,11 @@
 """Vectors must stay compatible with documents that were embedded earlier."""
 import json
 import os
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from app.services.embedding import EmbeddingService, full_model_name
 
@@ -15,6 +18,20 @@ class ModelNameTests(unittest.TestCase):
 
     def test_full_name_is_unchanged(self):
         self.assertEqual(full_model_name("BAAI/bge-small-en-v1.5"), "BAAI/bge-small-en-v1.5")
+
+
+class ModelLoadingTests(unittest.TestCase):
+    def test_question_during_startup_does_not_load_a_second_model(self):
+        # Two copies of the model would not fit in 512 MB
+        def slow_load(**_):
+            time.sleep(0.05)
+            return object()
+
+        service = EmbeddingService()
+        with patch("fastembed.TextEmbedding", side_effect=slow_load) as load, ThreadPoolExecutor(2) as pool:
+            models = list(pool.map(lambda _: service.load_model(), range(2)))
+        self.assertEqual(load.call_count, 1)
+        self.assertIs(models[0], models[1])
 
 
 @unittest.skipUnless(os.environ.get("WEAVE_MODEL_TESTS") == "1", "downloads the embedding model")

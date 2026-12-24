@@ -1,4 +1,5 @@
 import logging
+import threading
 from typing import List
 import numpy as np
 from app.core.config import get_settings
@@ -19,6 +20,7 @@ class EmbeddingService:
 
     def __init__(self) -> None:
         self._model = None
+        self._load_lock = threading.Lock()
 
     def load_model(self):
         """Explicitly warm up / load the model into memory."""
@@ -26,14 +28,16 @@ class EmbeddingService:
 
     def _get_model(self):
         """Lazy load the ONNX model on CPU. FASTEMBED_CACHE_PATH sets where it is stored."""
-        if self._model is None:
-            model_name = full_model_name(get_settings().embedding_model)
-            logger.info(f"Loading embedding model: {model_name} on CPU...")
-            from fastembed import TextEmbedding
+        # A question can arrive while startup is still loading the model, so wait instead of loading it twice
+        with self._load_lock:
+            if self._model is None:
+                model_name = full_model_name(get_settings().embedding_model)
+                logger.info(f"Loading embedding model: {model_name} on CPU...")
+                from fastembed import TextEmbedding
 
-            self._model = TextEmbedding(model_name=model_name)
-            logger.info(f"Embedding model {model_name} loaded successfully.")
-        return self._model
+                self._model = TextEmbedding(model_name=model_name)
+                logger.info(f"Embedding model {model_name} loaded successfully.")
+            return self._model
 
     def embed_texts(self, texts: List[str]) -> List[List[float]]:
         """
