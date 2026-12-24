@@ -1,5 +1,7 @@
 # Weave - Production Multi-Tenant PDF & CSV RAG System
 
+[![CI](https://github.com/Nishant-444/Weave/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Nishant-444/Weave/actions/workflows/ci.yml)
+
 **Version:** 1.0.0  
 **Status:** Production-Ready  
 **Tech Stack:** Python, FastAPI, uv, PostgreSQL, pgvector, React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Google Gemini, Groq, Docker
@@ -231,6 +233,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 GET    /collections           - List all collections with document counts
 POST   /collections           - Create a new collection namespace
 GET    /collections/{id}      - Retrieve metadata for a specific collection
+DELETE /collections/{id}      - Delete a collection, its documents and its dynamic SQL tables (not Default)
 ```
 
 #### 2. Document Ingestion & Exploration
@@ -526,6 +529,27 @@ data: {"status": "completed", "route": "sql"}
 
 ---
 
+## Tests
+
+```bash
+# Backend: unit tests, with no network or database
+cd backend
+uv run python -m unittest discover -s tests -t .
+
+# Frontend: type check and build
+cd frontend
+pnpm lint
+pnpm build
+```
+
+GitHub runs these on every push to `main`.
+
+### Answer quality
+
+Weave answered **20 of 20** test questions correctly on 2026-12-24, using `gemini-3.5-flash-lite`: 9/9 about a PDF, 9/9 about a CSV, and 2/2 whose answers are not in the files. Each answer is checked in code for the right value and the right source. This is one run on two small sample files. See [the evaluation](./backend/evals/README.md) to run it yourself.
+
+---
+
 ## Project Structure
 
 ```
@@ -551,6 +575,8 @@ Weave/
 │   │   │   └── sql_engine.py        # Text-to-SQL generation & Postgres execution
 │   │   ├── llm.py                   # Dual LLM resilience layer (Gemini -> Groq failover)
 │   │   └── main.py                  # FastAPI application entrypoint & lifespan
+│   ├── evals/                       # 20 questions with known answers, and their scoring
+│   ├── tests/                       # Unit tests
 │   ├── Dockerfile                   # Production backend container with Tesseract & uv
 │   ├── pyproject.toml               # Project metadata & dependency definitions
 │   ├── uv.lock                      # Deterministic locked dependency graph
