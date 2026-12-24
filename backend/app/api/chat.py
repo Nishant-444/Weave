@@ -18,7 +18,7 @@ router = APIRouter(tags=["chat"])
 async def chat_endpoint(payload: ChatRequest):
     """
     POST /chat (PRD Sections 3.2, 3.3, 4, 5):
-    1. Query Router determines 'semantic' vs 'sql' path.
+    1. Query Router determines 'semantic' vs 'sql' path, and rewrites a follow-up into a full question.
     2. 'semantic' path performs pgvector top-k retrieval + Gemini response with grounded citations.
     3. 'sql' path translates question to SQL against typed PostgreSQL tables + computes exact aggregations.
     4. Streams tokens, routing events, and final deterministic citation metadata via SSE.
@@ -32,8 +32,9 @@ async def chat_endpoint(payload: ChatRequest):
         )
 
     # 1. Routing classification
-    routing_decision: RoutingDecision = await route_query(query, collection_id)
-    logger.info(f"Query '{query}' routed to '{routing_decision.route}' ({routing_decision.reason})")
+    routing_decision: RoutingDecision = await route_query(query, collection_id, payload.history)
+    standalone_query = routing_decision.standalone_query
+    logger.info(f"Query '{query}' (searched as '{standalone_query}') routed to '{routing_decision.route}' ({routing_decision.reason})")
 
     async def sse_stream_generator():
         # Event 1: Emit routing decision
@@ -42,15 +43,16 @@ async def chat_endpoint(payload: ChatRequest):
             "data": json.dumps({
                 "route": routing_decision.route,
                 "reason": routing_decision.reason,
+                "standalone_query": standalone_query,
             }),
         }
 
         try:
             # Select engine path (retrieval and SQL generation can fail before any token)
             if routing_decision.route == "sql":
-                token_stream, citations = await stream_sql_aggregation(query, collection_id)
+                token_stream, citations = await stream_sql_aggregation(standalone_query, collection_id)
             else:
-                token_stream, citations = await stream_semantic_rag(query, collection_id)
+                token_stream, citations = await stream_semantic_rag(standalone_query, collection_id)
 
             # Event 2: Stream tokens as they arrive from LLM
             answer = ""
