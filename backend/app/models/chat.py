@@ -27,6 +27,7 @@ class Citation(BaseModel):
 class RoutingDecision(BaseModel):
     route: Literal["semantic", "sql"]
     reason: str
+    standalone_query: str = Field(..., description="The question to answer, with follow-ups rewritten to stand alone")
     target_tables: List[str] = Field(default_factory=list)
 
 

@@ -9,7 +9,7 @@ from app.models.chat import ChatRequest, Citation, RoutingDecision
 
 class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
     async def events_when_engine_fails(self, route, engine):
-        decision = RoutingDecision(route=route, reason="test")
+        decision = RoutingDecision(route=route, reason="test", standalone_query="test?")
         with (
             patch.object(chat, "route_query", AsyncMock(return_value=decision)),
             patch.object(chat, engine, AsyncMock(side_effect=RuntimeError("engine down"))),
@@ -42,7 +42,7 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
             Citation(id=i, document_id="d", source_file="f.pdf", type="pdf", page_num=i, snippet="s")
             for i in (1, 2, 3)
         ]
-        decision = RoutingDecision(route="semantic", reason="test")
+        decision = RoutingDecision(route="semantic", reason="test", standalone_query="test?")
         with (
             patch.object(chat, "route_query", AsyncMock(return_value=decision)),
             patch.object(chat, "stream_semantic_rag", AsyncMock(return_value=(tokens(), sources))),
