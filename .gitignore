@@ -41,3 +41,6 @@ DEPLOYMENT.md
 
 # Python build metadata
 *.egg-info/
+
+# Evaluation results
+backend/evals/results/

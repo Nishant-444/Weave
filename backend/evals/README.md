@@ -1,0 +1,38 @@
+# Quality checks
+
+20 questions with known answers about two invented files. The score comes from code, not from an LLM.
+
+| Questions | Count | Checks |
+|---|---|---|
+| PDF facts and author | 9 | Answer, route, and the cited page |
+| CSV calculations and lookups | 9 | Exact number, route, and the cited file |
+| Not in the files | 2 | Route, and that no plausible answer is invented |
+
+## Run
+
+Start the backend, then run this from `backend/`:
+
+```bash
+uv run python -m evals.run --base-url http://localhost:8001 --delay 5
+```
+
+One run makes about 50 LLM requests and takes a few minutes. It uses a temporary collection and deletes it at the end.
+
+- **Exit code 0:** finished, whatever the score.
+- **Exit code 2:** incomplete, for example because the LLM quota ran out. There is no score.
+
+Full answers are saved in `evals/results/`, which Git ignores.
+
+## Baseline
+
+| Date | Model | PDF | CSV | Not in the files | Total |
+|---|---|---|---|---|---|
+| 2026-12-24 | `gemini-3.5-flash-lite`, no Groq failover | 9/9 | 9/9 | 2/2 | **20/20** |
+
+Failed cases: none.
+
+This is one run, and LLM answers can vary between runs. The files are small and the questions are direct, so a full score shows that nothing basic is broken. It does not show how Weave handles long or messy documents.
+
+## Change the questions
+
+Questions are in `cases.json`. The sample files come from `python -m evals.make_fixtures`. Unit tests check that the expected answers match the files.
