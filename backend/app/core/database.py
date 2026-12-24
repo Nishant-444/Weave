@@ -58,6 +58,16 @@ class Database:
             records = await conn.fetch(query, *args)
             return [dict(record) for record in records]
 
+    async def fetch_all_readonly(self, query: str, timeout_ms: int = 10_000) -> List[Dict[str, Any]]:
+        """Run a query that must not change data, with a database-side time limit."""
+        pool = await self._ensure_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction(readonly=True):
+                # SET LOCAL ends with the transaction, so it is safe with connection poolers
+                await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
+                records = await conn.fetch(query)
+                return [dict(record) for record in records]
+
     async def fetch_one(self, query: str, *args: Any) -> Optional[Dict[str, Any]]:
         """Execute a query and return a single row as a dict, or None."""
         pool = await self._ensure_pool()
