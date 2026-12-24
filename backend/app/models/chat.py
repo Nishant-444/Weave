@@ -8,9 +8,9 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    query: str = Field(..., min_length=1, description="User question or query")
+    query: str = Field(..., min_length=1, max_length=1000, description="User question or query")
     collection_id: Optional[str] = Field(default="Default", description="Target collection UUID or name")
-    history: Optional[List[ChatMessage]] = Field(default=None, description="Previous conversation messages for multi-turn context")
+    history: Optional[List[ChatMessage]] = Field(default=None, max_length=6, description="Previous conversation messages for multi-turn context")
 
 
 class Citation(BaseModel):

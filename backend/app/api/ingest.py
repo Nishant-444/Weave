@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from sse_starlette.sse import EventSourceResponse
 
+from app.core.config import get_settings
 from app.core.database import db
 from app.models.document import UploadResponse
 from app.services.job_manager import job_manager
@@ -14,6 +15,19 @@ from app.services.csv_ingest_pipeline import process_csv_document
 
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["ingest"])
+
+READ_SIZE = 1024 * 1024
+
+
+async def read_limited(file: UploadFile) -> bytes:
+    """Read an upload in pieces, and stop as soon as it is over the size limit."""
+    limit_mb = get_settings().max_upload_mb
+    content = bytearray()
+    while piece := await file.read(READ_SIZE):
+        content += piece
+        if len(content) > limit_mb * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"The file is too large. The limit is {limit_mb} MB.")
+    return bytes(content)
 
 
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED, summary="Upload PDF or CSV document for ingestion")
@@ -42,7 +56,7 @@ async def upload_document(
     doc_type = "pdf" if is_pdf else "csv"
 
     # Read file bytes
-    file_bytes = await file.read()
+    file_bytes = await read_limited(file)
     file_size = len(file_bytes)
     if file_size == 0:
         raise HTTPException(

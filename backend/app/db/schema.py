@@ -97,7 +97,13 @@ CREATE TABLE IF NOT EXISTS insights (
         REFERENCES documents(id, collection_id) ON DELETE CASCADE
 );
 
--- 8. Indexes for performance
+-- 8. Questions asked per day in demo mode, for the daily limit
+CREATE TABLE IF NOT EXISTS usage_daily (
+    day DATE PRIMARY KEY,
+    chat_requests INT NOT NULL
+);
+
+-- 9. Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_collections_name ON collections(name);
 CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_id);
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
@@ -109,7 +115,7 @@ CREATE INDEX IF NOT EXISTS idx_csv_tables_col ON csv_tables(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_col ON insights(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_doc ON insights(document_id);
 
--- 9. HNSW Cosine vector index on chunks
+-- 10. HNSW Cosine vector index on chunks
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw 
 ON chunks USING hnsw (embedding vector_cosine_ops);
 """

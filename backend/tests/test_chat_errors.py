@@ -13,7 +13,7 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(chat, "route_query", AsyncMock(return_value=decision)),
             patch.object(chat, engine, AsyncMock(side_effect=RuntimeError("engine down"))),
-            self.assertLogs("uvicorn.error", level="ERROR"),
+            self.assertLogs("uvicorn.error", level="ERROR") as logs,
         ):
             response = await chat.chat_endpoint(ChatRequest(query="total revenue?"))
             events = []
@@ -22,12 +22,14 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
                     events.append(event)
             except RuntimeError as exc:
                 self.fail(f"stream died without an error event: {exc}")
+        self.assertIn("engine down", "\n".join(logs.output))
+        self.assertNotIn("engine down", json.dumps(events))
         return events
 
     async def test_sql_engine_failure_sends_error_event(self):
         events = await self.events_when_engine_fails("sql", "stream_sql_aggregation")
         self.assertEqual([e["event"] for e in events], ["routing", "error"])
-        self.assertEqual(json.loads(events[-1]["data"]), {"error": "engine down"})
+        self.assertEqual(json.loads(events[-1]["data"]), {"error": "Something went wrong while answering. Please try again."})
 
     async def test_semantic_engine_failure_sends_error_event(self):
         events = await self.events_when_engine_fails("semantic", "stream_semantic_rag")

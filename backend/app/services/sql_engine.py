@@ -142,7 +142,7 @@ Please output a corrected, working PostgreSQL SELECT query only. Use WITH only a
 
     if execution_error:
         async def error_stream():
-            yield f"I attempted to calculate the answer by executing a SQL query, but encountered an error:\n`{clean_sql}`\n\nError: {execution_error}"
+            yield f"I could not calculate the answer, because this SQL query did not run:\n`{clean_sql}`"
         return error_stream(), []
 
     # 5. Build one deterministic citation per CSV table queried
