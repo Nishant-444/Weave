@@ -241,7 +241,7 @@ DELETE /collections/{id}      - Delete a collection, its documents and its dynam
 
 #### 2. Document Ingestion & Exploration
 ```http
-POST   /upload                - Multipart upload (.pdf or .csv); returns document_id and job_id
+POST   /upload                - Multipart upload (.pdf or .csv, up to MAX_UPLOAD_MB); returns document_id and job_id
 GET    /ingest/progress/{id}  - SSE stream broadcasting live stage events (parsing -> chunking -> embedding -> extracting_insights -> done)
 GET    /documents             - List documents in a collection (?collection_id=<UUID>)
 GET    /insights              - Key metric cards for a collection (?collection_id=<UUID>)
@@ -254,11 +254,12 @@ DELETE /document/{id}         - Cascade delete document, chunks, and drop dynami
 #### 3. Interactive RAG Query & Streaming
 ```http
 POST   /chat                  - SSE streaming endpoint with routing, token stream, citations, and completion events
+                                (question up to 1000 characters, history up to 6 messages; 429 at the demo limit)
 ```
 
 #### 4. Health & System Status
 ```http
-GET    /health                - System health check (database connection and embedding model readiness)
+GET    /health                - System health check (database connection, embedding model readiness, and demo mode)
 GET    /                      - Root service identification endpoint
 ```
 
@@ -310,6 +311,11 @@ GET    /                      - Root service identification endpoint
    - All vector lookups, document queries, and SQL table lookups are explicitly scoped to the active `collection_id`.
 4. **Environment & Secret Protection:**
    - API keys and database URLs are loaded strictly via Pydantic `BaseSettings` (`SecretStr`) and excluded from logs and version control.
+5. **Read-Only Demo Mode (`DEMO_MODE=true`):**
+   - Every request except reading and `POST /chat` returns 403, so new endpoints are blocked by default.
+   - Questions are limited per minute and per day for all visitors together, because visitor addresses can be faked.
+6. **Safe Error Messages:**
+   - When an answer fails, the visitor sees a general message, and the details go to the server log.
 
 ---
 
@@ -555,6 +561,20 @@ Weave answered **20 of 20** test questions correctly on 2026-12-24, using `gemin
 
 ---
 
+## Public Demo
+
+A free, read-only copy: Vercel hosts the frontend, Render the backend, and a separate Neon database the documents. Everything in that database is public.
+
+1. **Database:** Create a new Neon project, only for the demo. Singapore is closest to the region in `render.yaml`.
+2. **Documents:** On your computer, set `DATABASE_URL` to the demo database and start Weave with demo mode off. Upload `backend/evals/fixtures/northwind_report.pdf` and `northwind_sales.csv` to the **Default** collection, which visitors see first. The suggested questions are about these two files. Then change `DATABASE_URL` back.
+3. **Backend:** In Render, choose **New > Blueprint** and select this repository. Enter `DATABASE_URL`, `GEMINI_API_KEY`, `GROQ_API_KEY` and `CORS_ORIGINS` (use `http://localhost:5173` for now). Use separate API keys from your local ones, and check your daily Gemini limit in Google AI Studio: 100 questions can use 400 requests.
+4. **Frontend:** In Vercel, import this repository with root directory `frontend`, and set `VITE_API_URL` to the Render address.
+5. **Connect them:** In Render, set `CORS_ORIGINS` to the Vercel address.
+
+The server sleeps after 15 idle minutes and takes about a minute to wake. The page says so while it waits.
+
+---
+
 ## Project Structure
 
 ```
@@ -599,6 +619,7 @@ Weave/
 │   ├── package.json
 │   ├── tailwind.config.js
 │   └── vite.config.ts
+├── render.yaml                      # Public demo backend on Render
 ├── docker-compose.yml               # Local 3-tier container orchestration
 ├── .gitignore
 └── README.md
