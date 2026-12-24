@@ -1,0 +1,29 @@
+# Free, read-only public demo of the backend on Render. See "Public Demo" in README.md.
+services:
+  - type: web
+    name: weave-demo-api
+    runtime: docker
+    plan: free # 512 MB and 0.1 CPU; sleeps after 15 idle minutes
+    region: singapore # keep it close to the demo database
+    branch: main
+    rootDir: backend
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: CHAT_DAILY_LIMIT
+        value: "100"
+      - key: CHAT_MINUTE_LIMIT
+        value: "10"
+      # Render asks for these values when the service is created
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
