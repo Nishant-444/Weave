@@ -20,6 +20,7 @@ dependencies = [
     "groq>=0.11.0",
     "pytesseract>=0.3.10",
     "pillow>=10.0.0",
+    "sqlglot>=30.0",
 ]
 
 [tool.uv.sources]
