@@ -150,7 +150,7 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 | **Database Pool** | `asyncpg` | `0.29.0` | Raw SQL connection pool with statement caching control for poolers |
 | **Database** | PostgreSQL | `14+ / 16` | Relational multi-tenant document and metadata storage |
 | **Vector Database** | `pgvector` | `0.8.0+` | HNSW cosine similarity indexing (`<=>`) for dense vectors |
-| **Embeddings** | `sentence-transformers` | `3.0.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
+| **Embeddings** | `fastembed` (ONNX) | `0.7.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
 | **PDF Extraction** | PyMuPDF (`fitz`) | `1.24.0+` | Fast structural text, page offset, and layout extraction |
 | **OCR Fallback** | Tesseract OCR + `pytesseract` | `0.3.10` | Automatic optical character recognition for scanned/image pages |
 | **Primary LLM** | Google Gemini (`gemini-3.5-flash-lite`) | API v1 | Fast, low-latency reasoning and token streaming |
@@ -286,14 +286,14 @@ GET    /                      - Root service identification endpoint
 - **High Availability Under Quota Limits:** Free-tier or standard LLM APIs frequently throw `429 Too Many Requests` during burst traffic, or `503 Unavailable` when a model is overloaded.
 - **Seamless Failover:** If Gemini returns a rate-limit or overload error, the resilience layer catches the exception before opening the SSE stream, seamlessly switching the request to Groq (`openai/gpt-oss-120b` or `llama-3.3-70b-versatile`) with zero user interruption.
 
-### Why Local sentence-transformers (`all-MiniLM-L6-v2`)?
+### Why Local Embeddings with `fastembed` (`all-MiniLM-L6-v2`)?
 - **Zero Embedding API Costs:** Embedding 1,000+ CSV rows or 700-page textbooks via paid APIs creates recurring latency and API costs.
+- **Fits a Small Server:** ONNX instead of PyTorch keeps the whole backend under 300 MB, with the same vectors as `sentence-transformers`.
 - **Lightweight & Fast:** At ~90MB, `all-MiniLM-L6-v2` runs efficiently on standard CPUs, producing high-quality 384-dimensional dense vectors in batch without GPU requirements.
 
 ### Why Astral `uv` over standard `pip` / `venv`?
-- **10-100x Faster Resolution:** Built in Rust, `uv` installs dependencies and PyTorch CPU in seconds rather than minutes.
+- **10-100x Faster Resolution:** Built in Rust, `uv` installs dependencies in seconds rather than minutes.
 - **Deterministic Lockfile (`uv.lock`):** Guarantees zero version drift between local dev environments and Docker production images.
-- **Native CPU PyTorch Index Mapping:** Configured in `pyproject.toml` with `[tool.uv.sources]` to explicitly pull lightweight CPU-only PyTorch wheels (~150MB instead of ~2GB CUDA binaries).
 
 ---
 
@@ -569,7 +569,7 @@ Weave/
 │   │   │   ├── citations.py         # Keeps only the sources an answer cites
 │   │   │   ├── csv_ingest_pipeline.py # Dual-path CSV ingestion orchestrator
 │   │   │   ├── csv_parser.py        # Type inference, column sanitization, row serializer
-│   │   │   ├── embedding.py         # 384-dim sentence-transformers batch embedder
+│   │   │   ├── embedding.py         # 384-dim fastembed (ONNX) batch embedder
 │   │   │   ├── ingest_pipeline.py   # PDF extraction orchestrator
 │   │   │   ├── insights.py          # Key metrics for dashboard cards, verified against the source
 │   │   │   ├── job_manager.py       # SSE progress tracking pub/sub
