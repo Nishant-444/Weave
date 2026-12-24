@@ -98,3 +98,26 @@ async def get_collection(collection_id: str) -> CollectionResponse:
         created_at=row["created_at"],
         document_count=row["document_count"],
     )
+
+
+@router.delete("/{collection_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a collection and its data")
+async def delete_collection(collection_id: str) -> None:
+    """Delete a collection with its documents, chunks, insights and CSV tables."""
+    try:
+        col_uuid = UUID(collection_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid collection UUID format.")
+
+    async with db.transaction() as conn:
+        collection = await conn.fetchrow("SELECT name FROM collections WHERE id = $1 FOR UPDATE;", col_uuid)
+        if not collection:
+            raise HTTPException(status_code=404, detail="Collection not found.")
+        if collection["name"] == "Default":
+            raise HTTPException(status_code=400, detail="The Default collection cannot be deleted.")
+
+        # Each CSV has its own table, which the cascade below does not reach
+        tables = await conn.fetch("SELECT table_name FROM csv_tables WHERE collection_id = $1;", col_uuid)
+        for table in tables:
+            await conn.execute(f'DROP TABLE IF EXISTS "{table["table_name"]}";')
+
+        await conn.execute("DELETE FROM collections WHERE id = $1;", col_uuid)
