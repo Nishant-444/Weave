@@ -36,8 +36,9 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 - **Dual-Provider LLM Resilience Layer**:
   - Primary provider: Google Gemini (`gemini-3.5-flash-lite`).
   - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b` / `llama-3.3-70b-versatile`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`) or overload (`503`, `UNAVAILABLE`).
+- **Proactive Insight Cards**: Each upload shows its key numbers above the chat. PDF values use one LLM request and are kept only if they appear in the source text; CSV totals and averages are calculated in SQL with no LLM.
 - **Multi-Tenant Collections**: Complete data isolation across collections—every table, chunk, and dynamic SQL table is partitioned by `collection_id`.
-- **Real-time Server-Sent Events (SSE)**: Full token-by-token streaming and live multi-stage ingestion progress tracking (`parsing` → `chunking`/`storing` → `embedding` → `done`).
+- **Real-time Server-Sent Events (SSE)**: Full token-by-token streaming and live multi-stage ingestion progress tracking (`parsing` → `chunking`/`storing` → `embedding` → `extracting_insights` → `done`).
 - **Minimalist Modern Frontend**: Built with React 18, TypeScript, Vite, Tailwind CSS, and shadcn/ui. Includes full-text PDF viewer, CSV tabular preview, token-streaming chat, and an interactive citation inspection drawer.
 
 ---
@@ -235,8 +236,9 @@ GET    /collections/{id}      - Retrieve metadata for a specific collection
 #### 2. Document Ingestion & Exploration
 ```http
 POST   /upload                - Multipart upload (.pdf or .csv); returns document_id and job_id
-GET    /ingest/progress/{id}  - SSE stream broadcasting live stage events (parsing -> chunking -> embedding -> done)
+GET    /ingest/progress/{id}  - SSE stream broadcasting live stage events (parsing -> chunking -> embedding -> extracting_insights -> done)
 GET    /documents             - List documents in a collection (?collection_id=<UUID>)
+GET    /insights              - Key metric cards for a collection (?collection_id=<UUID>)
 GET    /document/{id}/text    - Full page-by-page extracted text reader for PDFs
 GET    /document/{id}/csv-schema  - Inferred PostgreSQL schema for CSV table
 GET    /document/{id}/csv-preview - Tabular preview of typed rows (?limit=25)
@@ -540,6 +542,7 @@ Weave/
 │   │   │   ├── csv_parser.py        # Type inference, column sanitization, row serializer
 │   │   │   ├── embedding.py         # 384-dim sentence-transformers batch embedder
 │   │   │   ├── ingest_pipeline.py   # PDF extraction orchestrator
+│   │   │   ├── insights.py          # Key metrics for dashboard cards, verified against the source
 │   │   │   ├── job_manager.py       # SSE progress tracking pub/sub
 │   │   │   ├── pdf_parser.py        # PyMuPDF extractor + Tesseract OCR fallback
 │   │   │   ├── query_router.py      # Semantic vs. SQL classifier
