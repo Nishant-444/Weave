@@ -246,5 +246,110 @@
     ],
     "source_file": null,
     "page": null
+  },
+  {
+    "id": "pdf-follow-up-1",
+    "history": [
+      {
+        "role": "user",
+        "content": "How are the brakes tested?"
+      },
+      {
+        "role": "assistant",
+        "content": "The brakes are tested separately, on a wet rolling road [1]."
+      }
+    ],
+    "question": "And the helmets, from what height are they dropped?",
+    "route": "semantic",
+    "must_include": [
+      "2.75"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 6
+  },
+  {
+    "id": "pdf-follow-up-2",
+    "history": [
+      {
+        "role": "user",
+        "content": "What is the main project for the coming year?"
+      },
+      {
+        "role": "assistant",
+        "content": "The main project is an electric cargo bicycle. Delivery companies are already riding early versions [1]."
+      }
+    ],
+    "question": "What is its code name?",
+    "route": "semantic",
+    "must_include": [
+      "Kestrel"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 8
+  },
+  {
+    "id": "csv-follow-up-1",
+    "history": [
+      {
+        "role": "user",
+        "content": "What is the total revenue in the North region, to two decimal places?"
+      },
+      {
+        "role": "assistant",
+        "content": "The total revenue in the North region is 4,387,368.83 [1]."
+      }
+    ],
+    "question": "And in the South?",
+    "route": "sql",
+    "must_include": [
+      "4270290.98"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-follow-up-2",
+    "history": [
+      {
+        "role": "user",
+        "content": "How many units of the product Trail Helmet were sold in the South region in quarter 2024-Q2?"
+      },
+      {
+        "role": "assistant",
+        "content": "2,899 units of the Trail Helmet were sold in the South region in 2024-Q2 [1]."
+      }
+    ],
+    "question": "And in the quarter after that?",
+    "route": "sql",
+    "must_include": [
+      "3986"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "pdf-topic-change-1",
+    "history": [
+      {
+        "role": "user",
+        "content": "What is the total revenue for the product Alloy Pump in quarter 2024-Q4?"
+      },
+      {
+        "role": "assistant",
+        "content": "The total revenue for the Alloy Pump in 2024-Q4 is 386,023.11 [1]."
+      }
+    ],
+    "question": "In what year was Northwind Cycles founded?",
+    "route": "semantic",
+    "must_include": [
+      "1987"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 3
   }
 ]

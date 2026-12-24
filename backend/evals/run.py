@@ -55,13 +55,16 @@ def upload(client: httpx.Client, collection_id: str, path: Path) -> None:
     raise IncompleteRun(f"{path.name}: progress ended early")
 
 
-def ask(client: httpx.Client, collection_id: str, question: str) -> dict:
+def ask(client: httpx.Client, collection_id: str, question: str, history: list[dict]) -> dict:
     """Ask one question, and return the answer with its route and citations."""
-    result = {"answer": "", "route": "", "route_reason": "", "citations": []}
-    with client.stream("POST", "/chat", json={"query": question, "collection_id": collection_id}) as response:
+    result = {"answer": "", "route": "", "route_reason": "", "searched_for": "", "citations": []}
+    body = {"query": question, "collection_id": collection_id, "history": history}
+    with client.stream("POST", "/chat", json=body) as response:
         for event, data in read_events(response):
             if event == "routing":
-                result.update(route=data["route"], route_reason=data["reason"])
+                result.update(
+                    route=data["route"], route_reason=data["reason"], searched_for=data.get("standalone_query", ""),
+                )
             elif event == "token":
                 result["answer"] += data["token"]
             elif event == "citations":
@@ -101,7 +104,7 @@ def run(client: httpx.Client, cases: list[dict], delay: float, results_dir: Path
         for number, case in enumerate(cases):
             if number:
                 time.sleep(delay)
-            result = ask(client, collection_id, case["question"])
+            result = ask(client, collection_id, case["question"], case.get("history", []))
             failures = score(case, result["answer"], result["route"], result["citations"])
             results.append({"id": case["id"], "question": case["question"], "failures": failures, **result})
             print(f"{'FAIL' if failures else 'PASS'} {case['id']}" + (f": {'; '.join(failures)}" if failures else ""), flush=True)
