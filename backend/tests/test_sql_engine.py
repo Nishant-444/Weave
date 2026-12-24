@@ -64,3 +64,11 @@ class SqlEngineTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("uvicorn.error", level="WARNING"):
             _, citations = await self.ask("SELECT y FROM csv_doc_a", "SELECT x FROM csv_doc_b")
         self.assertEqual([c.source_file for c in citations], ["b.csv"])
+
+    async def test_llm_failure_during_repair_is_an_error_not_an_answer(self):
+        self.fetch_readonly.side_effect = RuntimeError("bad column")
+        with (
+            self.assertLogs("uvicorn.error", level="WARNING"),
+            self.assertRaisesRegex(RuntimeError, "429 quota"),
+        ):
+            await self.ask("SELECT y FROM csv_doc_a", RuntimeError("429 quota"))
