@@ -76,7 +76,24 @@ CREATE TABLE IF NOT EXISTS csv_tables (
         REFERENCES documents(id, collection_id) ON DELETE CASCADE
 );
 
--- 7. Indexes for performance
+-- 7. Insights (key metrics shown as dashboard cards, each linked to its source)
+CREATE TABLE IF NOT EXISTS insights (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    document_id UUID NOT NULL,
+    collection_id UUID NOT NULL,
+    position INT NOT NULL,
+    metric TEXT NOT NULL,
+    value TEXT NOT NULL,
+    type TEXT NOT NULL, -- 'pdf' or 'sql_query'
+    page_num INT,
+    snippet TEXT NOT NULL,
+    sql_query TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT fk_insights_document FOREIGN KEY (document_id, collection_id)
+        REFERENCES documents(id, collection_id) ON DELETE CASCADE
+);
+
+-- 8. Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_collections_name ON collections(name);
 CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_id);
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
@@ -84,8 +101,10 @@ CREATE INDEX IF NOT EXISTS idx_chunks_collection_id ON chunks(collection_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_csv_tables_doc ON csv_tables(document_id);
 CREATE INDEX IF NOT EXISTS idx_csv_tables_col ON csv_tables(collection_id);
+CREATE INDEX IF NOT EXISTS idx_insights_col ON insights(collection_id);
+CREATE INDEX IF NOT EXISTS idx_insights_doc ON insights(document_id);
 
--- 8. HNSW Cosine vector index on chunks
+-- 9. HNSW Cosine vector index on chunks
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw 
 ON chunks USING hnsw (embedding vector_cosine_ops);
 """
