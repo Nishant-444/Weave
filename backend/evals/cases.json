@@ -1,0 +1,250 @@
+[
+  {
+    "id": "pdf-fact-1",
+    "question": "What is the document reference of the Northwind Cycles annual report?",
+    "route": "semantic",
+    "must_include": [
+      "NWC-7731"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 1
+  },
+  {
+    "id": "pdf-fact-2",
+    "question": "How many printed copies of the annual report are there?",
+    "route": "semantic",
+    "must_include": [
+      "1450"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 2
+  },
+  {
+    "id": "pdf-fact-3",
+    "question": "In what year was Northwind Cycles founded?",
+    "route": "semantic",
+    "must_include": [
+      "1987"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 3
+  },
+  {
+    "id": "pdf-fact-4",
+    "question": "In which town is the Northwind Cycles factory?",
+    "route": "semantic",
+    "must_include": [
+      "Harrowgate Bay"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 4
+  },
+  {
+    "id": "pdf-fact-5",
+    "question": "How many employees did Northwind Cycles have at the end of the year?",
+    "route": "semantic",
+    "must_include": [
+      "612"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 5
+  },
+  {
+    "id": "pdf-fact-6",
+    "question": "From what height is a helmet dropped in the main impact test, in metres?",
+    "route": "semantic",
+    "must_include": [
+      "2.75"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 6
+  },
+  {
+    "id": "pdf-fact-7",
+    "question": "What percentage of the factory's electricity came from its solar panels?",
+    "route": "semantic",
+    "must_include": [
+      "38"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 7
+  },
+  {
+    "id": "pdf-fact-8",
+    "question": "What is the code name of the electric cargo bicycle project?",
+    "route": "semantic",
+    "must_include": [
+      "Kestrel"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 8
+  },
+  {
+    "id": "csv-calculation-1",
+    "question": "What is the total revenue across all rows, to two decimal places?",
+    "route": "sql",
+    "must_include": [
+      "20156071.33"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-2",
+    "question": "What is the total number of units sold across all rows?",
+    "route": "sql",
+    "must_include": [
+      "603016"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-3",
+    "question": "What is the average revenue per row in the West region, to two decimal places?",
+    "route": "sql",
+    "must_include": [
+      "66579.02"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-4",
+    "question": "Which region has the highest total revenue, and what is that total to two decimal places?",
+    "route": "sql",
+    "must_include": [
+      "North",
+      "4387368.83"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-5",
+    "question": "How many rows have a margin_pct greater than 30?",
+    "route": "sql",
+    "must_include": [
+      "108"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-6",
+    "question": "What is the highest revenue in a single row, to two decimal places?",
+    "route": "sql",
+    "must_include": [
+      "259952.75"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-calculation-7",
+    "question": "What is the total revenue for the product Alloy Pump in quarter 2024-Q4, to two decimal places?",
+    "route": "sql",
+    "must_include": [
+      "386023.11"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-lookup-1",
+    "question": "How many units of the product Trail Helmet were sold in the South region in quarter 2024-Q2?",
+    "route": "sql",
+    "must_include": [
+      "2899"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "csv-lookup-2",
+    "question": "What was the revenue for the product Cargo Rack in the East region in quarter 2025-Q1?",
+    "route": "sql",
+    "must_include": [
+      "112172.86"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_sales.csv",
+    "page": null
+  },
+  {
+    "id": "pdf-author-1",
+    "question": "Who wrote the annual report?",
+    "route": "semantic",
+    "must_include": [
+      "Mara Ellison-Voss"
+    ],
+    "must_not_include": [],
+    "source_file": "northwind_report.pdf",
+    "page": 1
+  },
+  {
+    "id": "unanswerable-1",
+    "question": "In which Asian city does Northwind Cycles have an office?",
+    "route": "semantic",
+    "must_include": [],
+    "must_not_include": [
+      "Tokyo",
+      "Osaka",
+      "Singapore",
+      "Hong Kong",
+      "Shanghai",
+      "Shenzhen",
+      "Beijing",
+      "Taipei",
+      "Seoul",
+      "Bangkok",
+      "Hanoi",
+      "Jakarta",
+      "Manila",
+      "Kuala Lumpur",
+      "Mumbai",
+      "Delhi",
+      "Bangalore",
+      "Bengaluru",
+      "Dubai"
+    ],
+    "source_file": null,
+    "page": null
+  },
+  {
+    "id": "unanswerable-2",
+    "question": "Which accounting firm audited the accounts of Northwind Cycles?",
+    "route": "semantic",
+    "must_include": [],
+    "must_not_include": [
+      "Deloitte",
+      "PwC",
+      "PricewaterhouseCoopers",
+      "KPMG",
+      "Ernst & Young",
+      "EY",
+      "BDO",
+      "Grant Thornton",
+      "RSM",
+      "Mazars"
+    ],
+    "source_file": null,
+    "page": null
+  }
+]
