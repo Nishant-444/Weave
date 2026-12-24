@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS chunks (
         REFERENCES documents(id, collection_id) ON DELETE CASCADE
 );
 
+-- Keyword search column, added separately so that existing databases get it too
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS search_vector tsvector
+    GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;
+
 -- 6. CSV Tables registry (tracks dynamically created SQL tables per CSV for SQL Aggregation path)
 CREATE TABLE IF NOT EXISTS csv_tables (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -99,6 +103,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_i
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
 CREATE INDEX IF NOT EXISTS idx_chunks_collection_id ON chunks(collection_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_search_vector ON chunks USING gin(search_vector);
 CREATE INDEX IF NOT EXISTS idx_csv_tables_doc ON csv_tables(document_id);
 CREATE INDEX IF NOT EXISTS idx_csv_tables_col ON csv_tables(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_col ON insights(collection_id);

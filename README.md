@@ -32,6 +32,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 - **Dual-Path CSV Ingestion & Execution**:
   - **Path A (Semantic Search)**: Row-to-text serialization embedded into 384-dimensional dense vectors in `pgvector` for qualitative/semantic questions.
   - **Path B (Live SQL Aggregation)**: Type inference automatically parses currencies (`$1,304.12`, `-$81.55`), percentages (`24.08%`), numbers, and dates into dynamic typed PostgreSQL tables (`csv_doc_<doc_id_hex>`) for exact mathematical aggregations (`SUM`, `AVG`, `ROUND`, `GROUP BY`).
+- **Follow-Up Questions**: A question like *"and in 2024?"* is rewritten into a full question from the last 6 messages, in the same LLM request that picks the route. The chat shows what was searched for.
+- **Keyword + Vector Search**: PostgreSQL full-text search finds exact names and codes that vectors miss. Both result lists are combined by rank (reciprocal rank fusion).
 - **Hybrid Structural Search with Tesseract OCR Fallback**:
   - Captures document structure (Title, Front-matter, Table of Contents) ensuring accurate answers to macro-level queries (*"who is the author"*, *"list all chapters"*).
   - High-resolution **Tesseract OCR fallback** for scanned pages, infographics, diagrams, and non-selectable image text.
@@ -107,7 +109,7 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
         │   Hybrid Semantic Engine    │               │    SQL Aggregation Engine   │
         ├─────────────────────────────┤               ├─────────────────────────────┤
         │ • 384-dim query embedding   │               │ • Schema introspection in   │
-        │ • Cosine similarity search  │               │   csv_tables registry       │
+        │ • Vector + keyword search   │               │   csv_tables registry       │
         │ • TOC & structural chunks   │               │ • Text-to-SQL (Gemini/Groq) │
         │ • Grounded context builder  │               │ • Safe execution in Postgres│
         │ • Mechanical page citations │               │ • Mechanical SQL citation   │
@@ -147,7 +149,7 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 | **Package Manager** | `uv` (Astral) | `0.4+` | Blazing-fast Rust package manager & deterministic lockfile (`uv.lock`) |
 | **Database Pool** | `asyncpg` | `0.29.0` | Raw SQL connection pool with statement caching control for poolers |
 | **Database** | PostgreSQL | `14+ / 16` | Relational multi-tenant document and metadata storage |
-| **Vector Database** | `pgvector` | `0.5.0+` | HNSW cosine similarity indexing (`<=>`) for dense vectors |
+| **Vector Database** | `pgvector` | `0.8.0+` | HNSW cosine similarity indexing (`<=>`) for dense vectors |
 | **Embeddings** | `sentence-transformers` | `3.0.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
 | **PDF Extraction** | PyMuPDF (`fitz`) | `1.24.0+` | Fast structural text, page offset, and layout extraction |
 | **OCR Fallback** | Tesseract OCR + `pytesseract` | `0.3.10` | Automatic optical character recognition for scanned/image pages |
@@ -211,6 +213,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `chunk_type` (TEXT: `'pdf_chunk'` | `'csv_row'`)
    - `content` (TEXT)
    - `embedding` (`vector(384)`, Indexed via `HNSW` with Cosine distance `<=>`)
+   - `search_vector` (`tsvector`, generated from `content`, Indexed via `GIN`)
    - `metadata` (JSONB: `page_num`, `char_offset`, `row_num`, `is_toc`, `is_front_matter`)
 5. **`csv_tables`**: Registry of dynamic SQL aggregation tables.
    - `id` (UUID, Primary Key)
@@ -317,7 +320,7 @@ GET    /                      - Root service identification endpoint
 ```bash
 Python 3.11+
 Node.js 18+ & pnpm
-PostgreSQL 14+ with pgvector extension (or Supabase)
+PostgreSQL 14+ with pgvector 0.8+ extension (or Supabase)
 Tesseract OCR (for scanned PDF image extraction)
 ```
 
@@ -490,7 +493,7 @@ curl -N -X POST http://localhost:8001/chat \
 **SSE Event Stream:**
 ```
 event: routing
-data: {"route": "semantic", "reason": "Query is conceptual and qualitative; routed to semantic vector retrieval."}
+data: {"route": "semantic", "reason": "Query is conceptual and qualitative; routed to semantic vector retrieval.", "standalone_query": "What are the core approaches for solving dynamic programming questions?"}
 
 event: token
 data: {"token": "For dynamic programming, the two primary patterns are memoization and tabulation..."}
@@ -501,6 +504,8 @@ data: {"citations": [{"id": 1, "source_file": "Cracking-the-coding-interview.pdf
 event: done
 data: {"status": "completed", "route": "semantic"}
 ```
+
+To ask a follow-up, also send earlier messages, oldest first: `"history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]`. `standalone_query` is the question that was searched for.
 
 ### 3. SQL Aggregation Q&A (CSVs)
 ```bash
@@ -515,7 +520,7 @@ curl -N -X POST http://localhost:8001/chat \
 **SSE Event Stream:**
 ```
 event: routing
-data: {"route": "sql", "reason": "Query requests statistical calculation and aggregation; routed to SQL engine."}
+data: {"route": "sql", "reason": "Query requests statistical calculation and aggregation; routed to SQL engine.", "standalone_query": "What is the total revenue and average operating margin for Apex Systems across all quarters?"}
 
 event: token
 data: {"token": "Based on the database records [1], for **Apex Systems Inc.**:\n- **Total Revenue:** $33,240.50M\n- **Average Margin:** 16.42%"}
@@ -569,8 +574,9 @@ Weave/
 │   │   │   ├── insights.py          # Key metrics for dashboard cards, verified against the source
 │   │   │   ├── job_manager.py       # SSE progress tracking pub/sub
 │   │   │   ├── pdf_parser.py        # PyMuPDF extractor + Tesseract OCR fallback
-│   │   │   ├── query_router.py      # Semantic vs. SQL classifier
-│   │   │   ├── semantic_engine.py   # Vector retrieval + structural TOC enrichment
+│   │   │   ├── query_router.py      # Semantic vs. SQL classifier, follow-up rewriting
+│   │   │   ├── ranking.py           # Reciprocal rank fusion
+│   │   │   ├── semantic_engine.py   # Vector + keyword retrieval, structural TOC enrichment
 │   │   │   ├── sql_guard.py         # Read-only, collection-scoped check of generated SQL
 │   │   │   └── sql_engine.py        # Text-to-SQL generation & Postgres execution
 │   │   ├── llm.py                   # Dual LLM resilience layer (Gemini -> Groq failover)
@@ -610,7 +616,6 @@ Weave/
 ### Planned Enhancements (v2.0)
 - Cross-encoder re-ranking (`FlashRank` / `bge-reranker-small`) for refined top-k precision.
 - Celery + Redis distributed worker task queue for massive multi-document bulk ingestion.
-- Hybrid BM25 + dense vector reciprocal rank fusion (RRF).
 - User authentication with Supabase Auth / Clerk and Row-Level Security (RLS).
 
 ---

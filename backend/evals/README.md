@@ -23,15 +23,17 @@ One run makes about 50 LLM requests and takes a few minutes. It uses a temporary
 
 Full answers are saved in `evals/results/`, which Git ignores.
 
-## Baseline
+## Scores
 
-| Date | Model | PDF | CSV | Not in the files | Total |
+| Date | Weave version | PDF | CSV | Not in the files | Total |
 |---|---|---|---|---|---|
-| 2026-12-24 | `gemini-3.5-flash-lite`, no Groq failover | 9/9 | 9/9 | 2/2 | **20/20** |
+| 2026-12-24 | Baseline | 9/9 | 9/9 | 2/2 | **20/20** |
+| 2026-12-24 | Follow-ups added, vector search only | 9/9 | 9/9 | 2/2 | **20/20** |
+| 2026-12-24 | Keyword and vector search combined | 9/9 | 9/9 | 2/2 | **20/20** |
 
-Failed cases: none.
+Failed cases: none. Every run used `gemini-3.5-flash-lite` with no Groq failover.
 
-This is one run, and LLM answers can vary between runs. The files are small and the questions are direct, so a full score shows that nothing basic is broken. It does not show how Weave handles long or messy documents.
+Each row is one run, and LLM answers can vary between runs. The files are small and the questions are direct, so a full score shows that nothing basic is broken. It does not show how Weave handles long or messy documents, or that combined search is better than vector search: both already score full marks here.
 
 ## Change the questions
 

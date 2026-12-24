@@ -7,9 +7,32 @@ from uuid import UUID
 from app.core.database import db
 from app.models.chat import Citation
 from app.services.embedding import embedding_service
+from app.services.ranking import fuse_rankings
 from app.llm import stream_llm_response
 
 logger = logging.getLogger("uvicorn.error")
+
+CANDIDATES_PER_SEARCH = 20
+
+CHUNK_COLUMNS = "c.id, c.document_id, c.collection_id, c.source_file, c.type, c.page_num, c.char_offset, c.content"
+
+VECTOR_SEARCH_SQL = f"""
+SELECT {CHUNK_COLUMNS}
+FROM chunks c
+WHERE c.collection_id = $2
+ORDER BY c.embedding <=> $1::vector ASC
+LIMIT $3;
+"""
+
+# plainto_tsquery requires every word, which full questions rarely satisfy, so match any word instead.
+# A question made only of common words gives an empty query, which matches nothing.
+KEYWORD_SEARCH_SQL = f"""
+SELECT {CHUNK_COLUMNS}
+FROM chunks c, (SELECT replace(plainto_tsquery('english', $1)::text, ' & ', ' | ')::tsquery AS query) q
+WHERE c.collection_id = $2 AND c.search_vector @@ q.query
+ORDER BY ts_rank_cd(c.search_vector, q.query) DESC, c.id
+LIMIT $3;
+"""
 
 
 def structural_intent(query: str) -> Optional[Literal["front_matter", "outline"]]:
@@ -28,7 +51,8 @@ async def retrieve_semantic_chunks(
 ) -> Tuple[List[Dict], List[Citation]]:
     """
     Perform hybrid retrieval:
-    1. 384-dimensional pgvector cosine similarity search over chunks scoped to collection_id.
+    1. 384-dimensional pgvector cosine search and PostgreSQL full-text search over chunks scoped to
+       collection_id, combined by rank. Full-text search finds exact names and codes that vectors miss.
     2. Structural / metadata enrichment for questions asking about authorship, cover details,
        or table of contents / chapter overviews.
     3. Deduplicates and constructs deterministic, mechanically-attached Citation objects.
@@ -37,24 +61,17 @@ async def retrieve_semantic_chunks(
     query_vector = await asyncio.to_thread(embedding_service.embed_query, query)
     vector_str = f"[{','.join(str(x) for x in query_vector)}]"
 
-    # 2. Vector search query
-    sql = """
-    SELECT 
-        c.id,
-        c.document_id,
-        c.collection_id,
-        c.source_file,
-        c.type,
-        c.page_num,
-        c.char_offset,
-        c.content,
-        1 - (c.embedding <=> $1::vector) AS similarity
-    FROM chunks c
-    WHERE c.collection_id = $2
-    ORDER BY c.embedding <=> $1::vector ASC
-    LIMIT $3;
-    """
-    vector_records = await db.fetch_all(sql, vector_str, collection_id, top_k)
+    # 2. Vector and keyword search, combined by rank
+    async with db.transaction() as conn:
+        # The vector index is filtered by collection only after it is scanned, so keep scanning until
+        # there are enough results. SET LOCAL ends with the transaction.
+        await conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+        vector_records = await conn.fetch(VECTOR_SEARCH_SQL, vector_str, collection_id, CANDIDATES_PER_SEARCH)
+        keyword_records = await conn.fetch(KEYWORD_SEARCH_SQL, query, collection_id, CANDIDATES_PER_SEARCH)
+
+    found = {str(r["id"]): dict(r) for r in [*vector_records, *keyword_records]}
+    rankings = [[str(r["id"]) for r in records] for records in (vector_records, keyword_records)]
+    search_records = [found[chunk_id] for chunk_id in fuse_rankings(rankings)[:top_k]]
 
     # 3. Structural Enrichment
     structural_records: List[Dict] = []
@@ -62,8 +79,8 @@ async def retrieve_semantic_chunks(
     if intent:
         # The outline also looks for a table of contents, and puts it before the opening pages
         structural_records = await db.fetch_all(
-            """
-            SELECT c.id, c.document_id, c.collection_id, c.source_file, c.type, c.page_num, c.char_offset, c.content, 0.95 as similarity
+            f"""
+            SELECT {CHUNK_COLUMNS}
             FROM chunks c
             WHERE c.collection_id = $1 AND c.type = 'pdf'
               AND (c.page_num <= 3 OR ($2 AND c.content ILIKE '%table of contents%'))
@@ -78,7 +95,7 @@ async def retrieve_semantic_chunks(
     seen_ids = set()
     combined_records: List[Dict] = []
 
-    for r in structural_records + vector_records:
+    for r in structural_records + search_records:
         if r["id"] not in seen_ids:
             seen_ids.add(r["id"])
             combined_records.append(r)
@@ -111,7 +128,7 @@ async def stream_semantic_rag(
 ) -> Tuple[AsyncGenerator[str, None], List[Citation]]:
     """
     Execute semantic RAG:
-    1. Hybrid vector + structural search over pgvector chunks.
+    1. Hybrid vector + keyword + structural search over chunks.
     2. Build deterministic citations.
     3. Stream response with Gemini -> Groq fallback grounded in context with inline [1], [2] badges.
     """
