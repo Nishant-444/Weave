@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
 from app.models.chat import ChatRequest, RoutingDecision
+from app.services.citations import cited_only
 from app.services.query_router import route_query
 from app.services.semantic_engine import stream_semantic_rag
 from app.services.sql_engine import stream_sql_aggregation
@@ -52,7 +53,9 @@ async def chat_endpoint(payload: ChatRequest):
                 token_stream, citations = await stream_semantic_rag(query, collection_id)
 
             # Event 2: Stream tokens as they arrive from LLM
+            answer = ""
             async for token in token_stream:
+                answer += token
                 yield {
                     "event": "token",
                     "data": json.dumps({"token": token}),
@@ -64,6 +67,11 @@ async def chat_endpoint(payload: ChatRequest):
                 "data": json.dumps({"error": str(e)}),
             }
             return
+
+        # Retrieval returns more chunks than the answer uses, so only send the cited ones.
+        # Every SQL citation is a table that was queried, so those are all sent.
+        if routing_decision.route == "semantic":
+            citations = cited_only(answer, citations)
 
         # Event 3: Emit mechanically-attached citations
         yield {

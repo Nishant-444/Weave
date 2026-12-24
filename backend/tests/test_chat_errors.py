@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from app.api import chat
-from app.models.chat import ChatRequest, RoutingDecision
+from app.models.chat import ChatRequest, Citation, RoutingDecision
 
 
 class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
@@ -32,6 +32,25 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_semantic_engine_failure_sends_error_event(self):
         events = await self.events_when_engine_fails("semantic", "stream_semantic_rag")
         self.assertEqual([e["event"] for e in events], ["routing", "error"])
+
+    async def test_uncited_sources_are_not_sent(self):
+        async def tokens():
+            yield "Fact ["
+            yield "2]."
+
+        sources = [
+            Citation(id=i, document_id="d", source_file="f.pdf", type="pdf", page_num=i, snippet="s")
+            for i in (1, 2, 3)
+        ]
+        decision = RoutingDecision(route="semantic", reason="test")
+        with (
+            patch.object(chat, "route_query", AsyncMock(return_value=decision)),
+            patch.object(chat, "stream_semantic_rag", AsyncMock(return_value=(tokens(), sources))),
+        ):
+            response = await chat.chat_endpoint(ChatRequest(query="fact?"))
+            events = [event async for event in response.body_iterator]
+        sent = next(json.loads(e["data"]) for e in events if e["event"] == "citations")
+        self.assertEqual([c["id"] for c in sent["citations"]], [2])
 
 
 if __name__ == "__main__":
