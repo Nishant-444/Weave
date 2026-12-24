@@ -1,7 +1,8 @@
 import csv
 import io
 import re
-from typing import Any, Dict, List, Tuple
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, List, Optional, Tuple
 from app.models.csv_table import ColumnDefinition
 
 
@@ -13,13 +14,18 @@ RESERVED_SQL_KEYWORDS = {
     "and", "or", "not", "null", "is", "in", "like", "between", "case", "when"
 }
 
+# Columns that Weave adds to every CSV table itself
+WEAVE_COLUMN_NAMES = {"created_at", "document_id", "collection_id"}
+
+BIGINT_MIN, BIGINT_MAX = -(2**63), 2**63 - 1
+
 
 def sanitize_column_name(raw_name: str, existing_names: set) -> str:
     """
     Sanitize a raw CSV header string into a valid, safe PostgreSQL identifier:
     - Lowercase alphanumeric and underscores only.
     - Strips special symbols like $, %, (, ), etc.
-    - Prepends 'col_' if starting with a digit or reserved SQL keyword.
+    - Prepends 'col_' if starting with a digit, or if a reserved SQL keyword or Weave column.
     - Handles duplicates by appending a numeric suffix.
     """
     cleaned = raw_name.strip().lower()
@@ -31,7 +37,7 @@ def sanitize_column_name(raw_name: str, existing_names: set) -> str:
     if not cleaned:
         cleaned = "col"
 
-    if cleaned[0].isdigit() or cleaned in RESERVED_SQL_KEYWORDS:
+    if cleaned[0].isdigit() or cleaned in RESERVED_SQL_KEYWORDS | WEAVE_COLUMN_NAMES:
         cleaned = f"col_{cleaned}"
 
     # Ensure uniqueness
@@ -45,43 +51,45 @@ def sanitize_column_name(raw_name: str, existing_names: set) -> str:
     return candidate
 
 
-def infer_sql_type(sample_values: List[str]) -> str:
+def parse_decimal(raw: str) -> Optional[Decimal]:
+    """Parse a number, currency or percentage exactly. Returns None if it is not a finite number."""
+    cleaned = raw.replace(",", "").replace("$", "").replace("%", "").strip()
+    if cleaned.startswith("(") and cleaned.endswith(")"):
+        cleaned = f"-{cleaned[1:-1]}"
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() else None
+
+
+def infer_sql_type(values: List[str]) -> str:
     """
-    Infer PostgreSQL data type from non-empty sample values.
-    Returns: 'INTEGER', 'NUMERIC', 'BOOLEAN', or 'TEXT'.
+    Infer PostgreSQL data type from every non-empty value in a column.
+    Returns: 'BIGINT', 'NUMERIC', 'BOOLEAN', or 'TEXT'.
     """
     NULL_MARKERS = {"-", "n/a", "na", "null", "none", "nan", "nil", ""}
-    non_null_samples = [v.strip() for v in sample_values if v and v.strip().lower() not in NULL_MARKERS]
-    if not non_null_samples:
+    non_null_values = [v.strip() for v in values if v and v.strip().lower() not in NULL_MARKERS]
+    if not non_null_values:
         return "TEXT"
 
-    # Check BOOLEAN
-    bool_values = {"true", "false", "yes", "no", "1", "0", "t", "f"}
-    if all(v.lower() in bool_values for v in non_null_samples):
+    # Check BOOLEAN (1/0 columns are numbers, so that they can be summed)
+    bool_values = {"true", "false", "yes", "no", "t", "f"}
+    if all(v.lower() in bool_values for v in non_null_values):
         return "BOOLEAN"
 
-    # Check INTEGER
-    is_int = True
-    for v in non_null_samples:
-        cleaned_v = v.replace(",", "").strip()
-        if not re.match(r"^-?\d+$", cleaned_v):
-            is_int = False
-            break
-    if is_int:
-        return "INTEGER"
+    # Leading zeros mean an identifier (zip code, phone number), not a quantity
+    if any(re.match(r"^-?0\d", v) for v in non_null_values):
+        return "TEXT"
+
+    # Check BIGINT
+    if all(re.match(r"^-?\d+$", v.replace(",", "")) for v in non_null_values):
+        if all(BIGINT_MIN <= int(v.replace(",", "")) <= BIGINT_MAX for v in non_null_values):
+            return "BIGINT"
+        return "NUMERIC"
 
     # Check NUMERIC (float/currency/percentage)
-    is_numeric = True
-    for v in non_null_samples:
-        cleaned_v = v.replace(",", "").replace("$", "").replace("%", "").strip()
-        if cleaned_v.startswith("(") and cleaned_v.endswith(")"):
-            cleaned_v = f"-{cleaned_v[1:-1]}"
-        try:
-            float(cleaned_v)
-        except ValueError:
-            is_numeric = False
-            break
-    if is_numeric:
+    if all(parse_decimal(v) is not None for v in non_null_values):
         return "NUMERIC"
 
     return "TEXT"
@@ -95,20 +103,14 @@ def cast_value_for_sql(val: Any, sql_type: str) -> Any:
     if s == "" or s.lower() in ("-", "null", "none", "nan", "n/a", "na", "nil"):
         return None
 
-    if sql_type == "INTEGER":
+    if sql_type == "BIGINT":
         try:
             return int(s.replace(",", "").strip())
         except Exception:
             return None
 
     if sql_type == "NUMERIC":
-        try:
-            cleaned = s.replace(",", "").replace("$", "").replace("%", "").strip()
-            if cleaned.startswith("(") and cleaned.endswith(")"):
-                cleaned = f"-{cleaned[1:-1]}"
-            return float(cleaned)
-        except Exception:
-            return None
+        return parse_decimal(s)
 
     if sql_type == "BOOLEAN":
         return s.lower() in ("true", "yes", "1", "t")
@@ -168,8 +170,7 @@ def parse_csv_bytes(csv_bytes: bytes) -> Tuple[List[ColumnDefinition], List[Dict
 
     # Infer SQL types per column
     for col_idx, (orig_name, sanitized_name) in enumerate(header_mapping):
-        col_samples = [row[col_idx] for row in raw_rows[:100]]  # sample up to 100 rows
-        inferred_type = infer_sql_type(col_samples)
+        inferred_type = infer_sql_type([row[col_idx] for row in raw_rows])
         col_defs.append(
             ColumnDefinition(
                 name=sanitized_name,

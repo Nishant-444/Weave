@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 class ColumnDefinition(BaseModel):
     name: str = Field(..., description="Sanitized SQL column identifier (e.g. 'total_revenue_m')")
     original_name: str = Field(..., description="Original raw CSV header (e.g. 'Total Revenue ($M)')")
-    data_type: str = Field(..., description="PostgreSQL data type (e.g. 'NUMERIC', 'INTEGER', 'TEXT', 'TIMESTAMPTZ')")
+    data_type: str = Field(..., description="PostgreSQL data type (e.g. 'NUMERIC', 'BIGINT', 'TEXT', 'TIMESTAMPTZ')")
 
 
 class CSVSchemaResponse(BaseModel):
