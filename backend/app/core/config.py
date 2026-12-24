@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     
     # api
     gemini_api_key: SecretStr = Field(description="Google Gemini API key")
-    gemini_model_name: str = Field(default="gemini-3.6-flash", description="Primary Gemini model name")
+    gemini_model_name: str = Field(default="gemini-3.5-flash-lite", description="Primary Gemini model name")
     groq_api_key: Optional[SecretStr] = Field(default=None, description="Groq API key for quota fallback")
     groq_model_name: str = Field(default="openai/gpt-oss-120b", description="Fallback Groq model name")
 

@@ -34,7 +34,7 @@ services:
       - PORT=8000
       - DATABASE_URL=postgresql://postgres:postgrespassword@postgres:5432/weavedb
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL_NAME=gemini-3.6-flash
+      - GEMINI_MODEL_NAME=gemini-3.5-flash-lite
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - GROQ_MODEL_NAME=openai/gpt-oss-120b
       - CORS_ORIGINS=*

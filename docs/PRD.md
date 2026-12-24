@@ -2,6 +2,8 @@
 
 **Owner:** Nishant
 
+> This document covers the original build. For what comes next, see the [roadmap](superpowers/specs/2026-12-23-weave-roadmap-design.md), which also replaces section 9 (Git Workflow).
+
 ---
 
 ## 1. Goal

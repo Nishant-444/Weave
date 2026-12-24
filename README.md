@@ -34,8 +34,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
   - Captures document structure (Title, Front-matter, Table of Contents) ensuring accurate answers to macro-level queries (*"who is the author"*, *"list all chapters"*).
   - High-resolution **Tesseract OCR fallback** for scanned pages, infographics, diagrams, and non-selectable image text.
 - **Dual-Provider LLM Resilience Layer**:
-  - Primary provider: Google Gemini (`gemini-3.6-flash`).
-  - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b` / `llama-3.3-70b-versatile`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`).
+  - Primary provider: Google Gemini (`gemini-3.5-flash-lite`).
+  - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b` / `llama-3.3-70b-versatile`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`) or overload (`503`, `UNAVAILABLE`).
 - **Multi-Tenant Collections**: Complete data isolation across collections—every table, chunk, and dynamic SQL table is partitioned by `collection_id`.
 - **Real-time Server-Sent Events (SSE)**: Full token-by-token streaming and live multi-stage ingestion progress tracking (`parsing` → `chunking`/`storing` → `embedding` → `done`).
 - **Minimalist Modern Frontend**: Built with React 18, TypeScript, Vite, Tailwind CSS, and shadcn/ui. Includes full-text PDF viewer, CSV tabular preview, token-streaming chat, and an interactive citation inspection drawer.
@@ -148,8 +148,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 | **Embeddings** | `sentence-transformers` | `3.0.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
 | **PDF Extraction** | PyMuPDF (`fitz`) | `1.24.0+` | Fast structural text, page offset, and layout extraction |
 | **OCR Fallback** | Tesseract OCR + `pytesseract` | `0.3.10` | Automatic optical character recognition for scanned/image pages |
-| **Primary LLM** | Google Gemini (`gemini-3.6-flash`) | API v1 | Fast, low-latency reasoning and token streaming |
-| **Fallback LLM** | Groq (`openai/gpt-oss-120b`) | API v1 | Automatic pre-stream failover when Gemini hits rate limit (`429`) |
+| **Primary LLM** | Google Gemini (`gemini-3.5-flash-lite`) | API v1 | Fast, low-latency reasoning and token streaming |
+| **Fallback LLM** | Groq (`openai/gpt-oss-120b`) | API v1 | Automatic pre-stream failover when Gemini is rate limited (`429`) or overloaded (`503`) |
 | **Frontend Framework**| React 18 + Vite | `18.3.1` | Ultra-fast single-page client with hot module replacement |
 | **Language** | TypeScript | `5.9.3` | End-to-end type safety across components and API contracts |
 | **Styling & UI** | Tailwind CSS + shadcn/ui | `3.4.0` | Minimalist off-white and dark responsive design system |
@@ -250,7 +250,7 @@ POST   /chat                  - SSE streaming endpoint with routing, token strea
 
 #### 4. Health & System Status
 ```http
-GET    /health                - System health check (database, pgvector, and LLM readiness)
+GET    /health                - System health check (database connection and embedding model readiness)
 GET    /                      - Root service identification endpoint
 ```
 
@@ -261,7 +261,7 @@ GET    /                      - Root service identification endpoint
 ### Why Framework-Free over LangChain or LlamaIndex?
 - **Zero Abstraction Overhead:** LangChain and LlamaIndex introduce thick wrapper layers, brittle prompt templates, and opaque dependency trees that degrade debugging and increase latency.
 - **Full Asyncpg & Connection Control:** Writing directly against `asyncpg` allowed fine-grained connection pooling, explicit transaction boundaries, and `statement_cache_size=0` optimization for Supabase/PgBouncer poolers.
-- **Transparent LLM Failover:** Implementing failover logic directly ensures clear pre-stream interception of `429` / `RESOURCE_EXHAUSTED` errors without obscure framework retry exceptions.
+- **Transparent LLM Failover:** Implementing failover logic directly ensures clear pre-stream interception of `429` / `RESOURCE_EXHAUSTED` and `503` / `UNAVAILABLE` errors without obscure framework retry exceptions.
 
 ### Why Dual-Path (Vector Search vs. Dynamic SQL Aggregation) for CSVs?
 - **The Problem with Vectorizing Tables:** Embedding tabular rows as text strings causes LLMs to hallucinate math. An LLM reading 50 chunk snippets cannot reliably compute `SUM("Revenue")` or `AVG("Operating Margin")`.
@@ -274,9 +274,9 @@ GET    /                      - Root service identification endpoint
 - **Relational Integrity:** Document metadata, collections, chunks, and dynamic SQL tables share the same database instance. Cascading deletes (`ON DELETE CASCADE`) keep relational data synchronized without orphan vector vectors.
 - **Single Source of Truth:** SQL aggregation queries and vector distance similarity searches operate against the same unified database.
 
-### Why Dual-Provider LLM Resilience (Gemini 3.6 Flash -> Groq)?
-- **High Availability Under Quota Limits:** Free-tier or standard LLM APIs frequently throw `429 Too Many Requests` during burst traffic.
-- **Seamless Failover:** If Gemini returns a rate-limit error, the resilience layer catches the exception before opening the SSE stream, seamlessly switching the request to Groq (`openai/gpt-oss-120b` or `llama-3.3-70b-versatile`) with zero user interruption.
+### Why Dual-Provider LLM Resilience (Gemini 3.5 Flash-Lite -> Groq)?
+- **High Availability Under Quota Limits:** Free-tier or standard LLM APIs frequently throw `429 Too Many Requests` during burst traffic, or `503 Unavailable` when a model is overloaded.
+- **Seamless Failover:** If Gemini returns a rate-limit or overload error, the resilience layer catches the exception before opening the SSE stream, seamlessly switching the request to Groq (`openai/gpt-oss-120b` or `llama-3.3-70b-versatile`) with zero user interruption.
 
 ### Why Local sentence-transformers (`all-MiniLM-L6-v2`)?
 - **Zero Embedding API Costs:** Embedding 1,000+ CSV rows or 700-page textbooks via paid APIs creates recurring latency and API costs.
@@ -292,11 +292,12 @@ GET    /                      - Root service identification endpoint
 ## Security Implementation & Guardrails
 
 ### Safe Text-to-SQL Execution Sandbox
-1. **Keyword Sanitization & Whitelisting:**
-   - Generated SQL queries are strictly validated. Queries containing mutating keywords (`DROP`, `DELETE`, `INSERT`, `UPDATE`, `ALTER`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`) are immediately rejected.
-   - Enforces that queries must start with `SELECT` or `WITH`.
-2. **Read-Only Scoping:**
-   - Queries execute against dynamically introspected schema names registered in `csv_tables`.
+1. **Parser-Based Guard (`sql_guard.py`):**
+   - Generated SQL is parsed with `sqlglot`, not matched against keywords. Only a single read-only query is accepted; writes, `SELECT INTO`, row locks and unrecognised functions are rejected.
+   - Every table the query reads must be a CSV table in the active collection. Internal tables such as `chunks`, and CSV tables from other collections, are rejected.
+   - The SQL that runs is regenerated from the checked parse tree, so it is exactly what was checked.
+2. **Read-Only Transaction:**
+   - Queries run in a read-only PostgreSQL transaction with a 10-second statement timeout.
 3. **Multi-Tenant Isolation:**
    - All vector lookups, document queries, and SQL table lookups are explicitly scoped to the active `collection_id`.
 4. **Environment & Secret Protection:**
@@ -399,7 +400,7 @@ cp .env.example .env   # Windows: copy .env.example .env
 # Edit .env with your DATABASE_URL and GEMINI_API_KEY
 
 # Start FastAPI development server
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
 ```
 
 **Method B: Traditional `venv` + `pip`**
@@ -411,7 +412,7 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   source .venv/bin/activate
   pip install -e .
   cp .env.example .env
-  uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+  uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
   ```
 
 - **Windows (PowerShell):**
@@ -421,7 +422,7 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   .\.venv\Scripts\Activate.ps1
   pip install -e .
   copy .env.example .env
-  uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+  uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
   ```
 
 - **Windows (Command Prompt / CMD):**
@@ -431,7 +432,7 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   .\.venv\Scripts\activate.bat
   pip install -e .
   copy .env.example .env
-  uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+  uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
   ```
 
 #### 2. Frontend Setup (All Platforms)
@@ -446,7 +447,7 @@ pnpm install
 pnpm dev
 ```
 
-Visit `http://localhost:5173`. API calls to `/api/*` will automatically proxy to the FastAPI backend at `http://localhost:8000`.
+Visit `http://localhost:5173`. API calls to `/api/*` will automatically proxy to the FastAPI backend at `http://localhost:8001`.
 
 ---
 
@@ -454,24 +455,26 @@ Visit `http://localhost:5173`. API calls to `/api/*` will automatically proxy to
 
 ### 1. Health Check
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:8001/health
 ```
 
 **Expected Response:**
 ```json
 {
-  "status": "healthy",
-  "database": "connected",
-  "pgvector": "available",
-  "embedding_model": "all-MiniLM-L6-v2",
-  "llm_primary": "gemini-3.6-flash",
-  "llm_fallback": "openai/gpt-oss-120b"
+  "status": "ok",
+  "environment": "development",
+  "app_name": "Weave RAG API",
+  "database": {
+    "status": "connected",
+    "error": null
+  },
+  "embedding_model": "ready"
 }
 ```
 
 ### 2. Semantic Vector Q&A (PDFs)
 ```bash
-curl -N -X POST http://localhost:8000/chat \
+curl -N -X POST http://localhost:8001/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "What are the core approaches for solving dynamic programming questions?",
@@ -496,7 +499,7 @@ data: {"status": "completed", "route": "semantic"}
 
 ### 3. SQL Aggregation Q&A (CSVs)
 ```bash
-curl -N -X POST http://localhost:8000/chat \
+curl -N -X POST http://localhost:8001/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "What is the total revenue and average operating margin for Apex Systems across all quarters?",
@@ -513,7 +516,7 @@ event: token
 data: {"token": "Based on the database records [1], for **Apex Systems Inc.**:\n- **Total Revenue:** $33,240.50M\n- **Average Margin:** 16.42%"}
 
 event: citations
-data: {"citations": [{"id": 1, "source_file": "test_financial_benchmark.csv", "type": "sql_query", "snippet": "Computed from PostgreSQL table 'csv_doc_8f1b2c4a'.", "sql_query": "SELECT SUM(\"total_revenue_m\") AS total_revenue, ROUND(AVG(\"operating_margin\"), 2) AS avg_margin FROM \"csv_doc_8f1b2c4a\" WHERE \"company_name\" ILIKE '%Apex Systems%';"}]}
+data: {"citations": [{"id": 1, "source_file": "test_financial_benchmark.csv", "type": "sql_query", "snippet": "Computed from PostgreSQL table 'csv_doc_8f1b2c4a'. The query returned 1 row(s).", "sql_query": "SELECT SUM(\"total_revenue_m\") AS total_revenue, ROUND(AVG(\"operating_margin\"), 2) AS avg_margin FROM \"csv_doc_8f1b2c4a\" WHERE \"company_name\" ILIKE '%Apex Systems%';"}]}
 
 event: done
 data: {"status": "completed", "route": "sql"}
@@ -532,6 +535,7 @@ Weave/
 │   │   ├── db/                      # Schema DDL initialization & pgvector extensions
 │   │   ├── models/                  # Pydantic data contracts (chat, citations, documents, jobs)
 │   │   ├── services/
+│   │   │   ├── citations.py         # Keeps only the sources an answer cites
 │   │   │   ├── csv_ingest_pipeline.py # Dual-path CSV ingestion orchestrator
 │   │   │   ├── csv_parser.py        # Type inference, column sanitization, row serializer
 │   │   │   ├── embedding.py         # 384-dim sentence-transformers batch embedder
@@ -540,6 +544,7 @@ Weave/
 │   │   │   ├── pdf_parser.py        # PyMuPDF extractor + Tesseract OCR fallback
 │   │   │   ├── query_router.py      # Semantic vs. SQL classifier
 │   │   │   ├── semantic_engine.py   # Vector retrieval + structural TOC enrichment
+│   │   │   ├── sql_guard.py         # Read-only, collection-scoped check of generated SQL
 │   │   │   └── sql_engine.py        # Text-to-SQL generation & Postgres execution
 │   │   ├── llm.py                   # Dual LLM resilience layer (Gemini -> Groq failover)
 │   │   └── main.py                  # FastAPI application entrypoint & lifespan
