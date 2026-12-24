@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Header } from "@/components/Header";
 import { IngestionZone } from "@/components/IngestionZone";
 import { DocumentList } from "@/components/DocumentList";
 import { ChatPanel } from "@/components/ChatPanel";
+import { InsightCards } from "@/components/InsightCards";
 import { CitationModal } from "@/components/CitationModal";
 import { DocumentInspectorModal } from "@/components/DocumentInspectorModal";
 import { NewCollectionModal } from "@/components/NewCollectionModal";
@@ -11,6 +12,7 @@ import {
   DocumentItem,
   ChatMessage,
   Citation,
+  Insight,
   JobProgressEvent,
 } from "@/types";
 import { apiUrl } from "@/lib/api";
@@ -20,7 +22,13 @@ export function App() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [insights, setInsights] = useState<{ collectionId: string; items: Insight[] } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // Lets slow responses check that their collection is still the one on screen
+  const activeCollectionId = useRef<string | undefined>(undefined);
+  activeCollectionId.current = activeCollection?.id;
+  const latestInsightsRequest = useRef(0);
 
   // Ingestion State
   const [activeJob, setActiveJob] = useState<JobProgressEvent | null>(null);
@@ -39,10 +47,11 @@ export function App() {
     fetchCollections();
   }, []);
 
-  // 2. Fetch documents when activeCollection changes
+  // 2. Fetch documents and insights when activeCollection changes
   useEffect(() => {
     if (activeCollection) {
       fetchDocuments(activeCollection.id);
+      fetchInsights(activeCollection.id);
     }
   }, [activeCollection]);
 
@@ -67,10 +76,25 @@ export function App() {
       const res = await fetch(apiUrl(`/documents?collection_id=${colId}`));
       if (res.ok) {
         const data: DocumentItem[] = await res.json();
-        setDocuments(data);
+        if (colId === activeCollectionId.current) setDocuments(data);
       }
     } catch (e) {
       console.error("Failed to fetch documents:", e);
+    }
+  };
+
+  const fetchInsights = async (colId: string) => {
+    if (colId !== activeCollectionId.current) return;
+    const request = ++latestInsightsRequest.current;
+    setInsights(null);
+    try {
+      const res = await fetch(apiUrl(`/insights?collection_id=${colId}`));
+      if (res.ok) {
+        const data: Insight[] = await res.json();
+        if (request === latestInsightsRequest.current) setInsights({ collectionId: colId, items: data });
+      }
+    } catch (e) {
+      console.error("Failed to fetch insights:", e);
     }
   };
 
@@ -109,6 +133,7 @@ export function App() {
             eventSource.close();
             setIsUploading(false);
             fetchDocuments(activeCollection.id);
+            fetchInsights(activeCollection.id);
             setTimeout(() => setActiveJob(null), 5000);
           }
         } catch (err) {
@@ -120,6 +145,7 @@ export function App() {
         eventSource.close();
         setIsUploading(false);
         fetchDocuments(activeCollection.id);
+        fetchInsights(activeCollection.id);
       };
     } catch (err: any) {
       console.error("Upload error:", err);
@@ -137,6 +163,7 @@ export function App() {
       const res = await fetch(apiUrl(`/document/${docId}`), { method: "DELETE" });
       if (res.ok && activeCollection) {
         fetchDocuments(activeCollection.id);
+        fetchInsights(activeCollection.id);
       }
     } catch (e) {
       console.error("Failed to delete document:", e);
@@ -339,7 +366,11 @@ export function App() {
         </div>
 
         {/* Right Pane: Interactive RAG Chat (Fluid) */}
-        <div className="flex-1 flex flex-col h-full min-w-0">
+        <div className="flex-1 flex flex-col gap-4 h-full min-w-0">
+          <InsightCards
+            insights={insights && insights.collectionId === activeCollection?.id ? insights.items : []}
+            onOpen={setSelectedCitation}
+          />
           <ChatPanel
             messages={messages}
             onSendMessage={handleSendMessage}
