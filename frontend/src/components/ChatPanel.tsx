@@ -7,12 +7,64 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ChatMessage, Citation } from "@/types";
 
+// The server refuses longer questions
+const MAX_QUESTION_LENGTH = 1000;
+
+const DEFAULT_PROMPTS = [
+  {
+    title: "Summary (PDF)",
+    query: "Summarize the main points of my documents",
+    type: "semantic",
+  },
+  {
+    title: "Author (PDF)",
+    query: "Who is the author?",
+    type: "semantic",
+  },
+  {
+    title: "Column Totals (CSV)",
+    query: "What is the total of each numeric column?",
+    type: "sql",
+  },
+  {
+    title: "Top Rows (CSV)",
+    query: "What are the top 5 rows by the largest numeric column?",
+    type: "sql",
+  },
+];
+
+// These suit the sample documents in backend/evals/fixtures, which the public demo holds
+const DEMO_PROMPTS = [
+  {
+    title: "Find a fact (PDF)",
+    query: "In which town is the Northwind Cycles factory?",
+    type: "semantic",
+  },
+  {
+    title: "Look up a name (PDF)",
+    query: "What is the code name of the electric cargo bicycle project?",
+    type: "semantic",
+  },
+  {
+    title: "Compare totals (CSV)",
+    query: "Which region has the highest total revenue, and what is that total?",
+    type: "sql",
+  },
+  {
+    title: "Filter rows (CSV)",
+    query: "How many units of the product Trail Helmet were sold in the South region in quarter 2024-Q2?",
+    type: "sql",
+  },
+];
+
 interface ChatPanelProps {
   messages: ChatMessage[];
   onSendMessage: (query: string) => Promise<void>;
   onOpenCitation: (citation: Citation) => void;
   isStreaming: boolean;
   collectionName: string;
+  isReady: boolean; // the server is awake and a collection is open
+  demoMode: boolean;
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -21,45 +73,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onOpenCitation,
   isStreaming,
   collectionName,
+  isReady,
+  demoMode,
 }) => {
   const [inputQuery, setInputQuery] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const suggestedPrompts = [
-    {
-      title: "Summary (PDF)",
-      query: "Summarize the main points of my documents",
-      type: "semantic",
-    },
-    {
-      title: "Author (PDF)",
-      query: "Who is the author?",
-      type: "semantic",
-    },
-    {
-      title: "Column Totals (CSV)",
-      query: "What is the total of each numeric column?",
-      type: "sql",
-    },
-    {
-      title: "Top Rows (CSV)",
-      query: "What are the top 5 rows by the largest numeric column?",
-      type: "sql",
-    },
-  ];
+  const suggestedPrompts = demoMode ? DEMO_PROMPTS : DEFAULT_PROMPTS;
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll only the messages: scrollIntoView would also move the page on small screens
+    const list = messagesRef.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
   };
 
   useEffect(() => {
-    scrollToBottom();
+    if (messages.length > 0) scrollToBottom();
   }, [messages]);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputQuery.trim() || isStreaming) return;
+    if (!inputQuery.trim() || isStreaming || !isReady) return;
     const query = inputQuery.trim();
     setInputQuery("");
     await onSendMessage(query);
@@ -175,9 +210,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   return (
     <div className="flex flex-col h-full bg-background border border-border rounded-xl shadow-sm overflow-hidden">
       {/* Chat Messages Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center py-12 px-6">
+          <div className="flex flex-col items-center justify-center min-h-full text-center py-6 px-2 sm:py-12 sm:px-6">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground mb-3">
               <Sparkles className="h-6 w-6 text-foreground" />
             </div>
@@ -340,7 +375,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </div>
           ))
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input Bar */}
@@ -355,12 +389,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               placeholder={`Ask Weave anything about documents in '${collectionName}'... (Press Enter to send)`}
               className="min-h-[44px] max-h-32 resize-none text-xs pr-10 py-2.5 bg-background border-border shadow-xs focus-visible:ring-1"
               rows={1}
+              maxLength={MAX_QUESTION_LENGTH}
             />
           </div>
           <Button
             type="submit"
             size="icon"
-            disabled={!inputQuery.trim() || isStreaming}
+            disabled={!inputQuery.trim() || isStreaming || !isReady}
             className="h-11 w-11 shrink-0 rounded-lg shadow-xs"
           >
             <Send className="h-4 w-4" />

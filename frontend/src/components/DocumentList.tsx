@@ -9,12 +9,14 @@ interface DocumentListProps {
   documents: DocumentItem[];
   onInspectDoc: (doc: DocumentItem) => void;
   onDeleteDoc: (docId: string) => Promise<void>;
+  canEdit: boolean;
 }
 
 export const DocumentList: React.FC<DocumentListProps> = ({
   documents,
   onInspectDoc,
   onDeleteDoc,
+  canEdit,
 }) => {
   const formatFileSize = (bytes: number) => {
     if (!bytes) return "0 B";
@@ -45,7 +47,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
         {documents.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
             <p className="text-xs font-medium">No documents in this collection.</p>
-            <p className="text-[11px] mt-0.5">Upload a PDF or CSV above to begin.</p>
+            {canEdit && <p className="text-[11px] mt-0.5">Upload a PDF or CSV above to begin.</p>}
           </div>
         ) : (
           documents.map((doc) => (
@@ -88,15 +90,17 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                 >
                   <Eye className="h-3.5 w-3.5" />
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                  onClick={() => onDeleteDoc(doc.id)}
-                  title="Delete Document"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                {canEdit && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onClick={() => onDeleteDoc(doc.id)}
+                    title="Delete Document"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
             </div>
           ))
