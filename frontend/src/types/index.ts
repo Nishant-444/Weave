@@ -1,3 +1,8 @@
+export interface HealthStatus {
+  status: string;
+  demo_mode?: boolean;
+}
+
 export interface Collection {
   id: string;
   name: string;

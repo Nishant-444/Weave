@@ -10,7 +10,11 @@ interface HeaderProps {
   onSelectCollection: (col: Collection) => void;
   onOpenNewCollection: () => void;
   onClearChat: () => void;
+  demoMode: boolean;
+  canEdit: boolean;
 }
+
+const REPOSITORY_URL = "https://github.com/Nishant-444/Weave";
 
 export const Header: React.FC<HeaderProps> = ({
   collections,
@@ -18,10 +22,12 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectCollection,
   onOpenNewCollection,
   onClearChat,
+  demoMode,
+  canEdit,
 }) => {
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="flex h-14 w-full items-center justify-between px-6">
+      <div className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
@@ -34,6 +40,21 @@ export const Header: React.FC<HeaderProps> = ({
             <Badge variant="outline" className="text-[10px] font-medium text-muted-foreground px-1.5 py-0">
               v1.0
             </Badge>
+            {demoMode && (
+              <>
+                <Badge variant="secondary" className="text-[10px] font-medium px-1.5 py-0">
+                  Read-only demo
+                </Badge>
+                <a
+                  href={REPOSITORY_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                >
+                  GitHub
+                </a>
+              </>
+            )}
           </div>
         </div>
 
@@ -41,8 +62,9 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
             <Database className="h-3.5 w-3.5 text-foreground" />
-            <span className="font-medium text-foreground">Collection:</span>
+            <span className="hidden font-medium text-foreground sm:inline">Collection:</span>
             <select
+              aria-label="Collection"
               value={activeCollection?.id || ""}
               onChange={(e) => {
                 const selected = collections.find((c) => c.id === e.target.value);
@@ -58,15 +80,17 @@ export const Header: React.FC<HeaderProps> = ({
             </select>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenNewCollection}
-            className="h-8 gap-1 text-xs font-poppins"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Collection
-          </Button>
+          {canEdit && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenNewCollection}
+              className="h-8 gap-1 text-xs font-poppins"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Collection
+            </Button>
+          )}
         </div>
 
         {/* Right Actions */}

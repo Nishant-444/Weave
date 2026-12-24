@@ -7,6 +7,7 @@ import { InsightCards } from "@/components/InsightCards";
 import { CitationModal } from "@/components/CitationModal";
 import { DocumentInspectorModal } from "@/components/DocumentInspectorModal";
 import { NewCollectionModal } from "@/components/NewCollectionModal";
+import { ServerNotice } from "@/components/ServerNotice";
 import {
   Collection,
   DocumentItem,
@@ -16,10 +17,18 @@ import {
   JobProgressEvent,
 } from "@/types";
 import { apiUrl } from "@/lib/api";
+import { waitForServer } from "@/lib/health";
 
 const MAX_HISTORY_MESSAGES = 6;
+const WAKING_NOTICE_DELAY_MS = 2_500; // an awake server answers sooner, so no notice flashes up
 
 export function App() {
+  // Server State
+  const [serverState, setServerState] = useState<"connecting" | "waking" | "ready" | "unavailable">("connecting");
+  const [connectAttempt, setConnectAttempt] = useState(0);
+  const [demoMode, setDemoMode] = useState(false);
+  const canEdit = serverState === "ready" && !demoMode; // unknown until the server answers
+
   // State
   const [collections, setCollections] = useState<Collection[]>([]);
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
@@ -45,10 +54,33 @@ export function App() {
   const [inspectingDoc, setInspectingDoc] = useState<DocumentItem | null>(null);
   const [isNewCollectionOpen, setIsNewCollectionOpen] = useState(false);
 
-  // 1. Initial Load: Collections
+  // 1. Initial Load: wait for the server, then load collections
   useEffect(() => {
-    fetchCollections();
-  }, []);
+    const controller = new AbortController();
+    const noticeTimer = setTimeout(() => setServerState("waking"), WAKING_NOTICE_DELAY_MS);
+
+    waitForServer(controller.signal).then((health) => {
+      clearTimeout(noticeTimer);
+      if (controller.signal.aborted) return;
+      if (!health) {
+        setServerState("unavailable");
+        return;
+      }
+      setDemoMode(health.demo_mode ?? false);
+      setServerState("ready");
+      fetchCollections();
+    });
+
+    return () => {
+      clearTimeout(noticeTimer);
+      controller.abort();
+    };
+  }, [connectAttempt]);
+
+  const retryConnection = () => {
+    setServerState("waking");
+    setConnectAttempt((attempt) => attempt + 1);
+  };
 
   // 2. Fetch documents and insights when activeCollection changes
   useEffect(() => {
@@ -247,7 +279,9 @@ export function App() {
       });
 
       if (!response.ok) {
-        throw new Error("Chat request failed");
+        // The server explains limits (429) and failures (500) in "detail". Validation errors send a list instead.
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Chat request failed");
       }
 
       const reader = response.body?.getReader();
@@ -360,7 +394,7 @@ export function App() {
           msg.id === assistantMessageId
             ? {
                 ...msg,
-                content: `Error: ${err.message || "Unable to retrieve response."}`,
+                content: err.message || "Unable to retrieve response.",
                 isStreaming: false,
                 isError: true,
               }
@@ -385,26 +419,35 @@ export function App() {
         onSelectCollection={setActiveCollection}
         onOpenNewCollection={() => setIsNewCollectionOpen(true)}
         onClearChat={resetChat}
+        demoMode={demoMode}
+        canEdit={canEdit}
       />
 
-      {/* Main Two-Pane Workspace */}
-      <main className="flex flex-1 overflow-hidden p-4 gap-4">
+      {(serverState === "waking" || serverState === "unavailable") && (
+        <ServerNotice state={serverState} onRetry={retryConnection} />
+      )}
+
+      {/* Main Two-Pane Workspace. Small screens stack it, with the chat first. */}
+      <main className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden">
         {/* Left Pane: Ingestion & Document Explorer (Fixed Width) */}
-        <div className="w-full lg:w-[400px] xl:w-[430px] flex flex-col gap-4 shrink-0 overflow-y-auto">
-          <IngestionZone
-            onUploadFile={handleUploadFile}
-            activeJob={activeJob}
-            isUploading={isUploading}
-          />
+        <div className="order-2 lg:order-1 w-full lg:w-[400px] xl:w-[430px] flex flex-col gap-4 shrink-0 lg:overflow-y-auto">
+          {canEdit && (
+            <IngestionZone
+              onUploadFile={handleUploadFile}
+              activeJob={activeJob}
+              isUploading={isUploading}
+            />
+          )}
           <DocumentList
             documents={documents}
             onInspectDoc={setInspectingDoc}
             onDeleteDoc={handleDeleteDoc}
+            canEdit={canEdit}
           />
         </div>
 
         {/* Right Pane: Interactive RAG Chat (Fluid) */}
-        <div className="flex-1 flex flex-col gap-4 h-full min-w-0">
+        <div className="order-1 lg:order-2 flex h-full shrink-0 flex-col gap-4 min-w-0 lg:flex-1 lg:shrink">
           <InsightCards
             insights={insights && insights.collectionId === activeCollection?.id ? insights.items : []}
             onOpen={setSelectedCitation}
@@ -415,6 +458,8 @@ export function App() {
             onOpenCitation={setSelectedCitation}
             isStreaming={isStreaming}
             collectionName={activeCollection?.name || "Default"}
+            isReady={serverState === "ready" && activeCollection !== null}
+            demoMode={demoMode}
           />
         </div>
       </main>
