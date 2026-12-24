@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import List, Optional, Union
+from typing import Annotated, List, Optional, Union
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 import json
 
 
@@ -12,7 +12,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     host: str = "0.0.0.0"
     port: int = 8000
-    cors_origins: List[str] = Field(
+    # NoDecode lets the validator below read plain addresses as well as JSON
+    cors_origins: Annotated[List[str], NoDecode] = Field(
         default=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     )
     demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
@@ -50,10 +51,10 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             if v.startswith("[") and v.endswith("]"):
                 try:
-                    return json.loads(v)
+                    return [str(item).rstrip("/") for item in json.loads(v)]
                 except Exception:
                     pass
-            return [item.strip() for item in v.split(",") if item.strip()]
+            return [item.strip().rstrip("/") for item in v.split(",") if item.strip()]
         elif isinstance(v, list):
             return v
         raise ValueError(f"cors_origins must be a string or list, got {type(v).__name__}")
