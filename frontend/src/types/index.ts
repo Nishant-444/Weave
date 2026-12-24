@@ -21,7 +21,7 @@ export interface DocumentItem {
 export interface JobProgressEvent {
   job_id: string;
   document_id: string;
-  stage: "queued" | "parsing" | "chunking" | "embedding" | "storing" | "done" | "failed";
+  stage: "queued" | "parsing" | "chunking" | "embedding" | "storing" | "extracting_insights" | "done" | "failed";
   progress_percent: number;
   message: string;
   total_pages?: number;
@@ -36,6 +36,17 @@ export interface Citation {
   type: "pdf" | "csv_row" | "sql_query";
   page_num?: number | null;
   char_offset?: number | null;
+  snippet: string;
+  sql_query?: string | null;
+}
+
+export interface Insight {
+  document_id: string;
+  source_file: string;
+  type: "pdf" | "sql_query";
+  metric: string;
+  value: string;
+  page_num?: number | null;
   snippet: string;
   sql_query?: string | null;
 }

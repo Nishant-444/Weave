@@ -104,7 +104,9 @@ export const IngestionZone: React.FC<IngestionZoneProps> = ({
                 ) : (
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 )}
-                <span className="capitalize">{activeJob.stage}...</span>
+                <span className="inline-block first-letter:uppercase">
+                  {activeJob.stage.replace("_", " ")}...
+                </span>
               </span>
               <span className="font-mono text-xs font-semibold">
                 {activeJob.progress_percent}%
