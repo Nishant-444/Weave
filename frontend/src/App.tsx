@@ -17,6 +17,8 @@ import {
 } from "@/types";
 import { apiUrl } from "@/lib/api";
 
+const MAX_HISTORY_MESSAGES = 6;
+
 export function App() {
   // State
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -36,6 +38,7 @@ export function App() {
 
   // Streaming State
   const [isStreaming, setIsStreaming] = useState(false);
+  const activeChatRequest = useRef<AbortController | null>(null);
 
   // Modals
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
@@ -54,6 +57,18 @@ export function App() {
       fetchInsights(activeCollection.id);
     }
   }, [activeCollection]);
+
+  // 3. A conversation belongs to one collection, so start again when it changes
+  useEffect(() => {
+    resetChat();
+  }, [activeCollection?.id]);
+
+  const resetChat = () => {
+    activeChatRequest.current?.abort();
+    activeChatRequest.current = null;
+    setIsStreaming(false);
+    setMessages([]);
+  };
 
   const fetchCollections = async () => {
     try {
@@ -98,7 +113,7 @@ export function App() {
     }
   };
 
-  // 3. Upload File Handler
+  // 4. Upload File Handler
   const handleUploadFile = async (file: File) => {
     if (!activeCollection) return;
     setIsUploading(true);
@@ -154,7 +169,7 @@ export function App() {
     }
   };
 
-  // 4. Delete Document Handler
+  // 5. Delete Document Handler
   const handleDeleteDoc = async (docId: string) => {
     if (!confirm("Are you sure you want to delete this document and all its chunks/tables?")) {
       return;
@@ -170,7 +185,7 @@ export function App() {
     }
   };
 
-  // 5. Create Collection Handler
+  // 6. Create Collection Handler
   const handleCreateCollection = async (name: string, description?: string) => {
     const res = await fetch(apiUrl("/collections"), {
       method: "POST",
@@ -188,7 +203,7 @@ export function App() {
     setActiveCollection(newCol);
   };
 
-  // 6. Send Chat Message (SSE Streaming)
+  // 7. Send Chat Message (SSE Streaming)
   const handleSendMessage = async (query: string) => {
     if (!activeCollection || isStreaming) return;
 
@@ -208,6 +223,14 @@ export function App() {
       timestamp: new Date().toISOString(),
     };
 
+    const history = messages
+      .filter((msg) => !msg.isStreaming && !msg.isError && msg.content.trim())
+      .slice(-MAX_HISTORY_MESSAGES)
+      .map(({ role, content }) => ({ role, content }));
+
+    const request = new AbortController();
+    activeChatRequest.current = request;
+
     setMessages((prev) => [...prev, userMessage, initialAssistantMessage]);
     setIsStreaming(true);
 
@@ -218,7 +241,9 @@ export function App() {
         body: JSON.stringify({
           query,
           collection_id: activeCollection.id,
+          history,
         }),
+        signal: request.signal,
       });
 
       if (!response.ok) {
@@ -268,7 +293,13 @@ export function App() {
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMessageId
-                    ? { ...msg, route: parsed.route, routeReason: parsed.reason }
+                    ? {
+                        ...msg,
+                        route: parsed.route,
+                        routeReason: parsed.reason,
+                        searchedFor:
+                          parsed.standalone_query !== query ? parsed.standalone_query : undefined,
+                      }
                     : msg
                 )
               );
@@ -302,6 +333,7 @@ export function App() {
                         ...msg,
                         content: parsed.error || "An error occurred while generating the response.",
                         isStreaming: false,
+                        isError: true,
                       }
                     : msg
                 )
@@ -321,6 +353,7 @@ export function App() {
         }
       }
     } catch (err: any) {
+      if (request.signal.aborted) return;
       console.error("Chat error:", err);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -329,12 +362,17 @@ export function App() {
                 ...msg,
                 content: `Error: ${err.message || "Unable to retrieve response."}`,
                 isStreaming: false,
+                isError: true,
               }
             : msg
         )
       );
     } finally {
-      setIsStreaming(false);
+      // After a reset, a newer request may already be running
+      if (activeChatRequest.current === request) {
+        activeChatRequest.current = null;
+        setIsStreaming(false);
+      }
     }
   };
 
@@ -346,7 +384,7 @@ export function App() {
         activeCollection={activeCollection}
         onSelectCollection={setActiveCollection}
         onOpenNewCollection={() => setIsNewCollectionOpen(true)}
-        onClearChat={() => setMessages([])}
+        onClearChat={resetChat}
       />
 
       {/* Main Two-Pane Workspace */}
