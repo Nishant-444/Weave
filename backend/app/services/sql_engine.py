@@ -130,8 +130,9 @@ User Question:
 
 Please output a corrected, working PostgreSQL SELECT query only. Use WITH only at the start of the query.
 """
+        # Outside the try, so that an LLM outage is reported as an error and not as an answer
+        repaired_sql_raw = await generate_llm_text(repair_prompt)
         try:
-            repaired_sql_raw = await generate_llm_text(repair_prompt)
             clean_sql, used_tables = guard_select(extract_sql(repaired_sql_raw), allowed_tables)
             sql_results = await db.fetch_all_readonly(clean_sql)
             execution_error = ""
