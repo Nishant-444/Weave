@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import api_router
 from app.core.config import get_settings
 from app.core.database import db
+from app.core.demo import DemoModeMiddleware
 from app.db.schema import init_schema
 
 logger = logging.getLogger("uvicorn.error")
@@ -60,6 +61,9 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# read-only demo mode, added before CORS so that blocked responses still get CORS headers
+app.add_middleware(DemoModeMiddleware)
 
 # cors middleware
 app.add_middleware(
