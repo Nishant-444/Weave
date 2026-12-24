@@ -56,6 +56,17 @@ class DemoModeTests(unittest.TestCase):
                 # The empty body fails validation, which shows the request reached the endpoint
                 self.assertEqual(self.client.post(path, json={}).status_code, 422)
 
+    def test_huge_question_is_refused_before_it_is_read(self):
+        # The whole body would otherwise be held in memory before any other limit applies
+        self.demo_mode(True)
+
+        def without_length():
+            yield b"{}"
+
+        for name, body in {"too large": b"x" * (1024 * 1024 + 1), "unknown size": without_length()}.items():
+            with self.subTest(name):
+                self.assertEqual(self.client.post("/chat", content=body).status_code, 413)
+
     def test_reading_is_not_blocked(self):
         self.demo_mode(True)
         with patch.object(db, "fetch_all", AsyncMock(return_value=[])):
