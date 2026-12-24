@@ -262,6 +262,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </div>
                 )}
 
+                {/* Rewritten follow-up, so that a wrong rewrite is visible */}
+                {msg.searchedFor && (
+                  <p className="mb-2 text-[11px] text-muted-foreground break-words">
+                    Searched for: <span className="text-foreground">{msg.searchedFor}</span>
+                  </p>
+                )}
+
                 {/* Message Text Content */}
                 <div className="prose prose-sm dark:prose-invert max-w-none">
                   {msg.content ? (

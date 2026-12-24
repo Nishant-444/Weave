@@ -57,9 +57,11 @@ export interface ChatMessage {
   content: string;
   route?: "semantic" | "sql";
   routeReason?: string;
+  searchedFor?: string; // the rewritten question, when it differs from what was typed
   citations?: Citation[];
   sqlQuery?: string | null;
   isStreaming?: boolean;
+  isError?: boolean;
   timestamp: string;
 }
 
