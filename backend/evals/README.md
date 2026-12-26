@@ -40,8 +40,9 @@ Full answers are saved in `evals/results/`, which Git ignores.
 | 2026-12-24 | Follow-ups added, vector search only | 9/9 | 9/9 | 2/2 | **20/20** |
 | 2026-12-24 | Keyword and vector search combined | 9/9 | 9/9 | 2/2 | **20/20** |
 | 2026-12-24 | Same run, with the 5 follow-up questions | 12/12 | 11/11 | 2/2 | **25/25** |
+| 2026-12-26 | Accounts, ownership and database roles | 12/12 | 11/11 | 2/2 | **25/25** |
 
-Failed cases: none. Every run used `gemini-3.5-flash-lite` with no Groq failover.
+Failed cases: none. Every run used `gemini-3.5-flash-lite`. In the last one, a single request went to Groq because Gemini was overloaded; a run just before it stopped after 11 correct answers for the same reason, so it has no score.
 
 Each row is one run, and LLM answers can vary between runs. The files are small and the questions are direct, so a full score shows that nothing basic is broken. It does not show how Weave handles long or messy documents, or that combined search is better than vector search: both already score full marks here.
 
