@@ -31,6 +31,16 @@
 4. A malformed `Authorization` header, such as `Bearer` alone or `Basic abc`: 401, not 500 (Task 2).
 5. A collection is deleted while its CSV is still being processed: no CSV table is left behind (Task 1).
 
+## Built differently from this plan
+
+- **Listing routes:** FastAPI 0.141 no longer shows included routes in `app.routes`, so the route test uses `fastapi.routing.iter_route_contexts`. A second test fails when a new endpoint is missing from the 401 and 404 checks.
+- **Uploads are checked before they are read** (`CallerFirstRoute` in `auth.py`). FastAPI reads the whole body first, so an upload that took over 60 seconds was refused, and its retry too. `nginx.conf` also passes uploads on without collecting them first.
+- **Deleting while a CSV is processed:** registering a CSV, deleting a document and deleting a collection all lock the collection first. A CSV table is dropped after any failure before it is registered, not only a foreign key error.
+- **PostgreSQL 16 or later is required**, because `GRANT ... WITH SET` is always used.
+- **`azp`:** a token that names a site is refused when `CLERK_AUTHORIZED_PARTIES` is empty.
+- **The page** also shows a message when Clerk does not load, and the "did not respond" notice when the chat list cannot be loaded. `DocumentList.tsx` changed too, for the word "chat".
+- **`pnpm lint` checks no files:** the root `tsconfig.json` lists none. `pnpm build` does the type check.
+
 ## Files
 
 | File | Responsibility |
@@ -56,18 +66,18 @@
 - `async ensure_roles() -> None`
 - `db.fetch_all_readonly(query: str, role: str, timeout_ms: int = 10_000)`; `role` is required, so no caller can forget it
 
-- [ ] **Step 1: Try it on the real database.** Write a throwaway script outside the repository. In one transaction that is always rolled back: create a `NOLOGIN` role and two tables, grant `SELECT` on the first table to the role, grant the role to `CURRENT_USER` (`WITH SET TRUE, INHERIT FALSE` on PostgreSQL 16 and later), then `SET LOCAL ROLE`. Expected: the first table can be read; the second, and `documents`, fail with "permission denied". Use savepoints around the expected failures. **If creating or switching roles is refused, stop and ask Nishant**, as the spec says.
-- [ ] **Step 2: Tests**, with a fake connection that records statements:
+- [x] **Step 1: Try it on the real database.** Write a throwaway script outside the repository. In one transaction that is always rolled back: create a `NOLOGIN` role and two tables, grant `SELECT` on the first table to the role, grant the role to `CURRENT_USER` (`WITH SET TRUE, INHERIT FALSE` on PostgreSQL 16 and later), then `SET LOCAL ROLE`. Expected: the first table can be read; the second, and `documents`, fail with "permission denied". Use savepoints around the expected failures. **If creating or switching roles is refused, stop and ask Nishant**, as the spec says.
+- [x] **Step 2: Tests**, with a fake connection that records statements:
   - `test_role_name_is_fixed_by_the_collection`: `UUID(int=1)` gives `weave_c_00000000000000000000000000000001`
   - `test_readonly_query_switches_role_first`: the order is timeout, `SET LOCAL ROLE "weave_c_..."`, query, all inside a read-only transaction
   - `test_ai_sql_runs_as_the_collection_role` in `test_sql_engine.py`, for both the first query and the repaired one
   - `test_csv_is_registered_and_granted_in_one_transaction`
   - `test_failed_registration_drops_the_csv_table`: when registering raises a foreign key error, `DROP TABLE IF EXISTS "csv_doc_..."` runs (Review Focus 5)
   - `test_deleting_a_collection_drops_its_role`: after its CSV tables are dropped, in the same transaction
-- [ ] **Step 3: Implement `sql_roles.py`.** Creating a role that exists must not fail, including when two uploads run at once: use a `DO` block that ignores `duplicate_object`. `drop_role` uses `DROP ROLE IF EXISTS`; dropping the tables first removes the grants.
-- [ ] **Step 4: Use it.** Move the `csv_tables` insert and `grant_table` into one `db.transaction()`. `ensure_roles()` runs at the end of `init_schema()` and covers CSV tables from before this change, skipping collections whose role already exists. If it fails, log an error: CSV questions then fail safely, and the rest of the app works.
-- [ ] **Step 5: Run all backend tests.** Expected: `OK`.
-- [ ] **Step 6: Commit** `feat: isolate AI-written SQL with database roles`
+- [x] **Step 3: Implement `sql_roles.py`.** Creating a role that exists must not fail, including when two uploads run at once: use a `DO` block that ignores `duplicate_object`. `drop_role` uses `DROP ROLE IF EXISTS`; dropping the tables first removes the grants.
+- [x] **Step 4: Use it.** Move the `csv_tables` insert and `grant_table` into one `db.transaction()`. `ensure_roles()` runs at the end of `init_schema()` and covers CSV tables from before this change, skipping collections whose role already exists. If it fails, log an error: CSV questions then fail safely, and the rest of the app works.
+- [x] **Step 5: Run all backend tests.** Expected: `OK`.
+- [x] **Step 6: Commit** `feat: isolate AI-written SQL with database roles`
 
 ### Task 2: Check who is asking
 
@@ -79,8 +89,8 @@
 - `async current_caller(request: Request) -> Caller`: FastAPI dependency; raises 401 with detail `"Please sign in."`
 - Settings: `clerk_jwt_key: Optional[str]`, `clerk_issuer: Optional[str]`, `clerk_authorized_parties: List[str] = []` (same formats as `cors_origins`), `local_user_id: Optional[str]`
 
-- [ ] **Step 1: Add the library:** `uv add "pyjwt[crypto]"`, from `backend/`.
-- [ ] **Step 2: Tests**, with an RSA key pair made in the test, and settings patched so that the local `.env` has no effect:
+- [x] **Step 1: Add the library:** `uv add "pyjwt[crypto]"`, from `backend/`.
+- [x] **Step 2: Tests**, with an RSA key pair made in the test, and settings patched so that the local `.env` has no effect:
   - `test_valid_token_returns_the_user_id`: `sub` `user_a` gives `Caller("user_a")`
   - `test_bad_tokens_return_401`, one subtest each: expired; `nbf` in the future; signed by another key; wrong `iss`; `azp` not in the list; no `sub`; algorithm `none`; `HS256` signed with the public key text
   - `test_missing_azp_is_accepted`, as Clerk's docs allow
@@ -89,10 +99,10 @@
   - `test_local_user_needs_no_token`: with `local_user_id="user_local"`
   - `test_local_user_is_refused_outside_development`: `Settings(app_env="production", local_user_id="user_local", ...)` raises `ValidationError`
   - `test_key_with_escaped_newlines_works`: a key holding the two characters `\n`, as `.env` files and Render often store it
-- [ ] **Step 3: Implement.** Accept `RS256` only; require `exp`, `nbf`, `iss` and `sub`; allow 5 seconds of clock difference. Log why a token was refused, but never the token. At startup, warn if neither Clerk nor `LOCAL_USER_ID` is set.
-- [ ] **Step 4: Describe the new settings** in `.env.example`, with `LOCAL_USER_ID` commented out.
-- [ ] **Step 5: Run all backend tests.** Expected: `OK`.
-- [ ] **Step 6: Commit** `feat: verify Clerk sign-in tokens`
+- [x] **Step 3: Implement.** Accept `RS256` only; require `exp`, `nbf`, `iss` and `sub`; allow 5 seconds of clock difference. Log why a token was refused, but never the token. At startup, warn if neither Clerk nor `LOCAL_USER_ID` is set.
+- [x] **Step 4: Describe the new settings** in `.env.example`, with `LOCAL_USER_ID` commented out.
+- [x] **Step 5: Run all backend tests.** Expected: `OK`.
+- [x] **Step 6: Commit** `feat: verify Clerk sign-in tokens`
 
 ### Task 3: Ownership on every endpoint
 
@@ -107,7 +117,7 @@
   - `route_query`, `stream_semantic_rag` and `stream_sql_aggregation` take `collection_id: UUID`
   - `async assign_owner(user_id: str) -> int`: the number of collections changed
 
-- [ ] **Step 1: Tests:**
+- [x] **Step 1: Tests:**
   - `test_every_route_needs_a_caller`: walk `app.routes` and fail for any API route without `current_caller` among its dependencies, except `/`, `/health` and `/api/health`. New endpoints are then covered automatically
   - `test_no_token_returns_401`, for every endpoint, with and without `/api`
   - `test_someone_elses_id_returns_404`, for: get and delete collection, documents, insights, upload, chat, document text, CSV schema, CSV preview, delete document, and upload progress. Also assert that nothing was changed and no AI request was made
@@ -116,12 +126,12 @@
   - `test_same_name_for_two_owners_is_allowed`, and `test_duplicate_name_for_one_owner_returns_400`: a `UniqueViolationError` from the insert becomes 400
   - `test_assign_owner_only_changes_unowned_collections`, and `test_name_clash_changes_nothing`: exits with a message naming the clash
   - Replace `test_default_collection_returns_400` with `test_any_owned_collection_can_be_deleted`
-- [ ] **Step 2: Schema**, safe to run again on an existing database: add `owner_id TEXT` to `collections`; drop the constraint `collections_name_key`; add a unique index on `(owner_id, LOWER(name))`. Stop creating the Default collection.
-- [ ] **Step 3: Implement the ownership functions** and use them in every endpoint, before any other work. In `/chat`, check ownership before counting the question.
-- [ ] **Step 4: Remove** looking up collections by name, and every fallback to "Default", from `api/` and `services/`. Check: `grep -rniE "'Default'|\"Default\"|LOWER\(name\) = " backend/app` finds nothing.
-- [ ] **Step 5: Add the command** `python -m app.db.assign_owner <user id>`. It refuses an ID that does not start with `user_`, and prints how many collections changed.
-- [ ] **Step 6: Run all backend tests.** Expected: `OK`.
-- [ ] **Step 7: Commit** `feat: give every collection an owner`
+- [x] **Step 2: Schema**, safe to run again on an existing database: add `owner_id TEXT` to `collections`; drop the constraint `collections_name_key`; add a unique index on `(owner_id, LOWER(name))`. Stop creating the Default collection.
+- [x] **Step 3: Implement the ownership functions** and use them in every endpoint, before any other work. In `/chat`, check ownership before counting the question.
+- [x] **Step 4: Remove** looking up collections by name, and every fallback to "Default", from `api/` and `services/`. Check: `grep -rniE "'Default'|\"Default\"|LOWER\(name\) = " backend/app` finds nothing.
+- [x] **Step 5: Add the command** `python -m app.db.assign_owner <user id>`. It refuses an ID that does not start with `user_`, and prints how many collections changed.
+- [x] **Step 6: Run all backend tests.** Expected: `OK`.
+- [x] **Step 7: Commit** `feat: give every collection an owner`
 
 `/chat` keeps using the `history` sent by the page for now. Step 2 of the design replaces it with saved messages.
 
@@ -134,17 +144,18 @@
 - `apiFetch(endpoint: string, init?: RequestInit): Promise<Response>`
 - `readEvents(response: Response): AsyncGenerator<{ event: string; data: string }>`
 
-- [ ] **Step 1: Read Clerk's current React quickstart**, then `pnpm add @clerk/react`. Confirm that it supports React 18; if it does not, stop and ask before upgrading React. Clerk's current version uses `<Show>` in place of the older `<SignedIn>` and `<SignedOut>`.
-- [ ] **Step 2: `apiFetch`** asks for a token before every request. On a 401 it retries once with a fresh token (`getToken({ skipCache: true })`). Use it for every call except `/health`. Check: `grep -rnE "[^a-zA-Z]fetch\(|EventSource" frontend/src` finds only `api.ts` and `health.ts`.
-- [ ] **Step 3: `readEvents`:** move the existing stream reading out of `handleSendMessage`, and use it for chat and upload progress. If progress stops early, reload the documents, as now.
-- [ ] **Step 4: `AuthGate`:**
+- [x] **Step 1: Read Clerk's current React quickstart**, then `pnpm add @clerk/react`. Confirm that it supports React 18; if it does not, stop and ask before upgrading React. Clerk's current version uses `<Show>` in place of the older `<SignedIn>` and `<SignedOut>`.
+- [x] **Step 2: `apiFetch`** asks for a token before every request. On a 401 it retries once with a fresh token (`getToken({ skipCache: true })`). Use it for every call except `/health`. Check: `grep -rnE "[^a-zA-Z]fetch\(|EventSource" frontend/src` finds only `api.ts` and `health.ts`.
+- [x] **Step 3: `readEvents`:** move the existing stream reading out of `handleSendMessage`, and use it for chat and upload progress. If progress stops early, reload the documents, as now.
+- [x] **Step 4: `AuthGate`:**
   - Signed out: the Weave name, "Ask questions about your PDFs and CSVs, with sources you can check.", and "Sign in" and "Sign up" buttons that open Clerk's forms over the page.
   - Signed in: `<App key={userId} />`, so that a different user starts from a clean page. Stop running requests when `App` closes.
   - Without `VITE_CLERK_PUBLISHABLE_KEY`: show the app without Clerk, for use with the backend's `LOCAL_USER_ID`. In a production build, show "Sign-in is not configured." instead.
-- [ ] **Step 5: Header and wording:** add Clerk's account menu. The menu says "Chats" and the button "New chat"; code keeps the word "collection". With no collections, show "Start your first chat" with a button, and hide upload and the question box.
-- [ ] **Step 6: Run** `pnpm lint` and `pnpm build`. Expected: no errors.
+- [x] **Step 5: Header and wording:** add Clerk's account menu. The menu says "Chats" and the button "New chat"; code keeps the word "collection". With no collections, show "Start your first chat" with a button, and hide upload and the question box.
+- [x] **Step 6: Run** `pnpm lint` and `pnpm build`. Expected: no errors.
 - [ ] **Step 7: Check in the browser** with `LOCAL_USER_ID` set: the empty state, new chat, a CSV upload with live progress, a question, opening a source, and deleting. Repeat the main path at phone width.
-- [ ] **Step 8: Commit** `feat: add sign-in to the page`
+  *So far checked only against an in-memory stand-in for the backend, at both widths. Still to do with the real backend and database.*
+- [x] **Step 8: Commit** `feat: add sign-in to the page`
 
 ### Task 5: Set up Clerk and check everything together
 
@@ -158,5 +169,5 @@ Steps marked **(you)** need your accounts.
 - [ ] **Step 4: Check with two accounts.** A second account sees none of the first one's chats. Using the second account's token, request the first one's collection, document, insights and progress IDs directly: every one gives 404.
 - [ ] **Step 5: Check the review points by hand:** sign out and in as the other user in the same tab; leave the page open for 5 minutes, then ask a question; upload a PDF that takes over a minute.
 - [ ] **Step 6: Run the evaluation** with `LOCAL_USER_ID=user_eval` set only for that server process: `python -m evals.run`. Expected: 25/25, as before. It uses roughly 60-80 of the day's 500 Gemini requests. It pauses 5 seconds between questions; if it meets the limit of 15 requests a minute, use `--delay 12`.
-- [ ] **Step 7: Documentation.** README: Clerk setup, local mode, ownership, PostgreSQL 16, and a corrected Groq model list (`llama-3.3-70b-versatile` is not available to this account). Pass the Clerk settings through `docker-compose.yml`, with the page's key as a build argument in `frontend/Dockerfile`. Add the four steps of this project to the roadmap, and mark the read-only demo as replaced.
+- [x] **Step 7: Documentation.** README: Clerk setup, local mode, ownership, PostgreSQL 16, and a corrected Groq model list (`llama-3.3-70b-versatile` is not available to this account). Pass the Clerk settings through `docker-compose.yml`, with the page's key as a build argument in `frontend/Dockerfile`. Add the four steps of this project to the roadmap, and mark the read-only demo as replaced.
 - [ ] **Step 8: Run all backend and frontend checks**, then commit `docs: describe accounts and Clerk setup`

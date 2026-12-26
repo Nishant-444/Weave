@@ -10,13 +10,15 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md` ("Saved chats")
 
-**Needs:** step 1 finished (`2026-12-26-accounts-step-1-ownership.md`). It provides `Caller(owner_id)`, `current_caller`, `get_collection(collection_id, caller)`, `apiFetch` and `readEvents`.
+**Needs:** step 1 finished (`2026-12-26-accounts-step-1-ownership.md`). It provides `Caller(owner_id)`, `current_caller`, `get_collection(collection_id, caller)`, `apiFetch` and `readEvents`. `get_collection` takes the ID as text and returns a row whose `id` is a `UUID`.
 
 ## Global Constraints
 
 - The Global Constraints of step 1 apply, except the rule about pushing.
 - Question and answer are saved together once the answer is complete. Failed answers, and answers cut off by closing the page, are not saved.
 - The last 6 messages are used for follow-up questions.
+- `pnpm lint` checks no files at the moment, so `pnpm build` is the type check that counts.
+- API tests use `sign_in(self)` from `tests/helpers.py`. Add every new endpoint to `WITH_ID` in `test_ownership.py`, which then checks 401 and 404; a test fails until you do.
 
 ## Review Focus
 
@@ -61,7 +63,7 @@
 
 **Interfaces:** Produces `useChat(collectionId: string | undefined)`, returning `{ messages, isLoading, isStreaming, send(query: string), clear() }`
 
-- [ ] **Step 1: Move all chat code** from `App.tsx` into `useChat`, with no change in behaviour. Run `pnpm lint`.
+- [ ] **Step 1: Move all chat code** from `App.tsx` into `useChat`, with no change in behaviour. Keep stopping requests when the app closes (`lifetime` in `App.tsx`), so that nothing continues after signing out. Run `pnpm build`.
 - [ ] **Step 2: Load messages** when the collection changes. Cancel the previous request, and ignore a response for a collection that is no longer open. Show a loading state, so that a saved chat does not first look empty.
 - [ ] **Step 3: Stop sending `history`.**
 - [ ] **Step 4: Clear** asks "Delete all messages in this chat? Your documents are kept.", then calls the server. It is disabled while an answer is arriving and when there are no messages.

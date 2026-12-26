@@ -29,6 +29,15 @@
 4. The server restarts during processing: the document is marked as failed, not "processing" forever, and a guest gets their upload back (Task 2).
 5. The browser blocks local storage: the trial still works until the page is closed (Task 5).
 
+## Changes after building step 1
+
+- **Guests in `auth.py`:** `identify(request)` decides who is asking, and is not async. A guest token needs a database lookup, so make it async, together with `sign_in` in `tests/helpers.py`.
+- **Uploads:** `CallerFirstRoute` checks the caller before the file is read. Keep it, and check that a guest has an upload left there too, before reading the file.
+- **Public routes** are `OPEN_PATHS` in `tests/test_ownership.py`. Add new endpoints to `WITH_ID` or `WITHOUT_ID` in the same file.
+- **`delete_collection_data` must lock the collection first** (`FOR UPDATE`), then drop its CSV tables, then its role. Otherwise a CSV being registered at that moment leaves a table behind.
+- **`change_owner`** changes `job_manager.owners`.
+- **`pnpm lint` checks no files.** `pnpm build` is the type check that counts.
+
 ## Decisions made while planning
 
 - At most 5 files wait in the queue, because waiting files are held in memory on a 512 MB server. The next upload gets "Weave is busy. Please try again in a few minutes."
@@ -76,7 +85,7 @@
 - `class IngestError(ValueError)`: its text is safe to show
 - `@dataclass IngestLimits: max_pages: int | None; max_rows: int | None`, accepted by both pipelines
 - `ingest_queue.submit(job: Callable[[], Awaitable[None]]) -> None`: raises `LimitReached` with code `busy` when 5 are waiting
-- `async fail_interrupted_documents() -> int`, run at startup
+- `async fail_interrupted_documents() -> int`, run at startup. It also drops the `csv_doc_<document id>` table of each such document, because a restart before registration leaves one that nothing else removes
 
 - [ ] **Step 1: Tests:** `test_one_file_at_a_time`; `test_sixth_waiting_file_is_refused`, with no document row left behind; `test_a_failed_job_does_not_stop_the_queue`; `test_unexpected_errors_are_hidden`: progress and `documents.error` say "This file could not be processed.", and the log has the details; `test_too_many_pages` and `test_too_many_rows`: refused before any embedding or AI request; `test_document_limit_is_checked_and_inserted_together`; `test_interrupted_documents_are_marked_failed`: the error is "The server restarted. Please upload the file again."
 - [ ] **Step 2: Implement.** For the document limit, take a per-owner advisory lock in the transaction that inserts the document. Messages for guests: "Without an account, a PDF can have up to 50 pages." and "Without an account, a CSV can have up to 5,000 rows."
