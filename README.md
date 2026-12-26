@@ -647,7 +647,7 @@ GitHub runs these on every push to `main`.
 
 ### Answer quality
 
-Weave answered **25 of 25** test questions correctly on 2026-12-24, using `gemini-3.5-flash-lite`: 12/12 about a PDF, 11/11 about a CSV, and 2/2 whose answers are not in the files. Five of them are asked in the middle of a conversation. Each answer is checked in code for the right value and the right source. This is one run on two small sample files. See [the evaluation](./backend/evals/README.md) to run it yourself.
+Weave answered **24 of 25** test questions correctly on 2026-12-26, using `gemini-3.5-flash-lite`: 12/12 about a PDF, 10/11 about a CSV, and 2/2 whose answers are not in the files. The three complete runs before it scored 25 of 25. The wrong answer was to a follow-up, "And in the quarter after that?", where the generated SQL added up every later quarter. Five questions are asked in the middle of a conversation. Each answer is checked in code for the right value and the right source. The questions cover two small sample files. See [the evaluation](./backend/evals/README.md) to run it yourself.
 
 ---
 

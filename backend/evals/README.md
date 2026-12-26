@@ -44,6 +44,7 @@ Full answers are saved in `evals/results/`, which Git ignores.
 | 2026-12-24 | Same run, with the 5 follow-up questions | 12/12 | 11/11 | 2/2 | **25/25** |
 | 2026-12-26 | Accounts, ownership and database roles | 12/12 | 11/11 | 2/2 | **25/25** |
 | 2026-12-26 | Saved chats | 12/12 | 11/11 | 2/2 | **25/25** |
+| 2026-12-26 | Guest trial and limits. `csv-follow-up-2` failed: the SQL used `quarter > '2024-Q2'` for "the quarter after 2024-Q2" | 12/12 | 10/11 | 2/2 | **24/25** |
 
 Failed cases: none. Every run used `gemini-3.5-flash-lite`. In the accounts run, a single request went to Groq because Gemini was overloaded; a run just before it stopped after 11 correct answers for the same reason, so it has no score. In the saved chats run, one request went to Groq because other questions were asked at the same time and used up the minute.
 
