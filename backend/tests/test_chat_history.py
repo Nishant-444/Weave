@@ -1,4 +1,5 @@
 """Finished answers are saved with their question, and follow-ups use the saved messages."""
+import asyncio
 import json
 import unittest
 from datetime import datetime, timezone
@@ -128,6 +129,37 @@ class SaveTests(ChatCase):
         self.assertIs(events[-1][1]["saved"], False)
         self.assertIn("db.internal refused", "\n".join(logs.output))
         self.assertNotIn("db.internal", json.dumps(events))
+
+    async def test_page_closed_while_saving_does_not_lose_the_answer(self):
+        database_answers, finished = asyncio.Event(), asyncio.Event()
+
+        async def slow_save(*_):
+            await database_answers.wait()
+            finished.set()
+
+        self.execute.side_effect = slow_save
+        stream = await self.start()
+        async for event in stream:
+            if event["event"] == "citations":
+                break
+        waiting_for_done = asyncio.create_task(anext(stream))
+        await asyncio.sleep(0.01)
+        waiting_for_done.cancel()  # what the server does when the page is closed
+        await asyncio.wait([waiting_for_done])
+        database_answers.set()
+        await asyncio.wait_for(finished.wait(), 1)
+
+    async def test_database_that_stops_responding_does_not_hold_the_answer(self):
+        self.patch(chat, "SAVE_TIMEOUT_SECONDS", 0.01)
+
+        async def never_answers(*_):
+            await asyncio.sleep(5)
+
+        self.execute.side_effect = never_answers
+        with self.assertLogs("uvicorn.error", level="ERROR") as logs:
+            events = await asyncio.wait_for(self.ask(), 1)
+        self.assertEqual((events[-1][0], events[-1][1]["saved"]), ("done", False))
+        self.assertIn("TimeoutError", "\n".join(logs.output))
 
 
 class HistoryTests(ChatCase):
