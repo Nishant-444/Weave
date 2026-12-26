@@ -89,6 +89,7 @@ RULES:
 5. When filtering text/string columns (e.g., company names, regions, industry groups), ALWAYS use ILIKE '%<keyword>%' (e.g. "company_name" ILIKE '%Apex Systems%') to handle case variations and suffixes (Inc., Corp, Ltd.).
 6. Only generate read-only SELECT queries.
 7. Use WITH only at the start of a query, never inside a subquery.
+8. "The month after X" or "the year before X" is that single period, so compare with =, not with > or <. "After X" and "since X" alone are every later period.
 
 User Question:
 "{query}"
