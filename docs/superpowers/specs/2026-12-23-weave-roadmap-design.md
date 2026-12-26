@@ -40,7 +40,7 @@ Only unfinished parts have a plan in `docs/superpowers/plans/`. Finished plans a
 | 4. Better chat | Done | Follow-up questions; keyword plus vector search | Follow-ups work, and the Part 3 score does not drop |
 | 5. Going live | Replaced by Part 6 | Free public read-only demo with usage limits | Never launched. Step 6.3 removes demo mode, and step 6.4 launches |
 | 6.1 Accounts and ownership | In progress | People sign in, and see only their own collections | Another user's ID gives 404 everywhere, and AI-written SQL runs as a restricted role |
-| 6.2 Saved chats | Planned | Chats are still there after a refresh or on another device | See its plan |
+| 6.2 Saved chats | Done | Chats are still there after a refresh or on another device | A chat looks the same after a refresh, and the evaluation is still 25/25 |
 | 6.3 Guests and limits | Planned | A visitor can try one file without an account | See its plan |
 | 6.4 Launch | Planned | Weave is public | See its plan |
 

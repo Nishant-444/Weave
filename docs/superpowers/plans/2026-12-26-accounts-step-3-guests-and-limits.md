@@ -36,7 +36,16 @@
 - **Public routes** are `OPEN_PATHS` in `tests/test_ownership.py`. Add new endpoints to `WITH_ID` or `WITHOUT_ID` in the same file.
 - **`delete_collection_data` must lock the collection first** (`FOR UPDATE`), then drop its CSV tables, then its role. Otherwise a CSV being registered at that moment leaves a table behind.
 - **`change_owner`** changes `job_manager.owners`.
-- **`pnpm lint` checks no files.** `pnpm build` is the type check that counts.
+- **`pnpm lint`** now checks the types, as `pnpm build` does.
+
+## Changes after building step 2
+
+- **Counting (Task 1):** `/chat` reads the saved messages before it counts the question. Keep that order. An answer that could not be saved (`saved: false`) was still given, so it is not given back.
+- **Clearing the sample chat (Task 3):** `DELETE /collections/{id}/messages` changes only the caller's messages, so it must keep using `get_collection` without `write=True`.
+- **Claiming during an answer (Task 3):** `/chat` saves with the owner it had when the question was sent. The save is its own task (`try_to_save`), so it also finishes after the page has moved on. If a guest is claimed before then, the answer would be saved for the old guest ID, where nobody sees it. Save it for the guest's new owner (`claimed_by`), and test this.
+- **Order after claiming (Task 3):** `position` is shared by all chats, so messages added to an existing sample chat appear in the order they were asked. Changing `owner_id` is enough.
+- **Clear button (Tasks 4 and 5):** `App.tsx` disables it when `canEdit` is false. Removing demo mode and hiding upload and delete in the sample must not disable it there.
+- **Error codes (Task 5):** `useChat` keeps only the message of a failed request. It must also pass on `code`, for the sign-up form (`guest_questions`) and for `guest_expired`, which can also come from loading the messages.
 
 ## Decisions made while planning
 
