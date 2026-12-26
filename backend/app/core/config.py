@@ -1,6 +1,6 @@
 from functools import lru_cache
 from typing import Annotated, List, Optional, Union
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 import json
 
@@ -16,6 +16,16 @@ class Settings(BaseSettings):
     cors_origins: Annotated[List[str], NoDecode] = Field(
         default=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     )
+    # sign-in
+    clerk_jwt_key: Optional[str] = Field(default=None, description="Clerk's public key (PEM), which checks session tokens")
+    clerk_issuer: Optional[str] = Field(default=None, description="Clerk's Frontend API URL")
+    clerk_authorized_parties: Annotated[List[str], NoDecode] = Field(
+        default=[], description="Addresses of the pages whose session tokens are accepted"
+    )
+    local_user_id: Optional[str] = Field(
+        default=None, description="Development only: every request acts as this user, without signing in"
+    )
+
     demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
     chat_daily_limit: int = Field(default=100, ge=1, description="Demo mode: questions per day, for all visitors together")
     chat_minute_limit: int = Field(default=10, ge=1, description="Demo mode: questions per minute, for all visitors together")
@@ -45,9 +55,21 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=1500, description="Approximate characters per chunk")
     chunk_overlap: int = Field(default=200, description="Character overlap between chunks")
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("clerk_jwt_key")
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+    def restore_newlines(cls, v: Optional[str]) -> Optional[str]:
+        """Dashboards and .env files often hold the key on one line, with \\n for each line break."""
+        return v.replace("\\n", "\n") if v else None
+
+    @model_validator(mode="after")
+    def local_user_only_in_development(self) -> "Settings":
+        if self.local_user_id and self.app_env != "development":
+            raise ValueError("LOCAL_USER_ID lets everyone in without signing in, so it needs APP_ENV=development")
+        return self
+
+    @field_validator("cors_origins", "clerk_authorized_parties", mode="before")
+    @classmethod
+    def assemble_addresses(cls, v: Union[str, List[str]]) -> List[str]:
         if isinstance(v, str):
             if v.startswith("[") and v.endswith("]"):
                 try:
@@ -57,7 +79,7 @@ class Settings(BaseSettings):
             return [item.strip().rstrip("/") for item in v.split(",") if item.strip()]
         elif isinstance(v, list):
             return v
-        raise ValueError(f"cors_origins must be a string or list, got {type(v).__name__}")
+        raise ValueError(f"must be a string or list, got {type(v).__name__}")
 
     model_config = SettingsConfigDict(
         env_file=".env",
