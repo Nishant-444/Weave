@@ -1,6 +1,5 @@
 export interface HealthStatus {
   status: string;
-  demo_mode?: boolean;
 }
 
 export interface Collection {
@@ -8,6 +7,7 @@ export interface Collection {
   name: string;
   description?: string;
   created_at?: string;
+  is_sample: boolean; // everyone can read it, and nobody can change it
 }
 
 export interface DocumentItem {

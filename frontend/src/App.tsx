@@ -38,12 +38,13 @@ export function App({ account }: { account?: ReactNode }) {
   // Server State
   const [serverState, setServerState] = useState<"connecting" | "waking" | "ready" | "unavailable">("connecting");
   const [connectAttempt, setConnectAttempt] = useState(0);
-  const [demoMode, setDemoMode] = useState(false);
-  const canEdit = serverState === "ready" && !demoMode; // unknown until the server answers
+
 
   // State
   const [collections, setCollections] = useState<Collection[] | null>(null); // null until loaded
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
+  const isReady = serverState === "ready";
+  const canEdit = isReady && !activeCollection?.is_sample; // the documents of the chat on screen
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [insights, setInsights] = useState<{ collectionId: string; items: Insight[] } | null>(null);
   const chat = useChat(activeCollection?.id);
@@ -74,7 +75,7 @@ export function App({ account }: { account?: ReactNode }) {
         setServerState("unavailable");
         return;
       }
-      setDemoMode(health.demo_mode ?? false);
+
       setServerState("ready");
       fetchCollections();
     });
@@ -255,9 +256,8 @@ export function App({ account }: { account?: ReactNode }) {
         onSelectCollection={setActiveCollection}
         onOpenNewCollection={() => setIsNewCollectionOpen(true)}
         onClearChat={handleClearChat}
-        canClearChat={canEdit && chat.messages.length > 0 && !chat.isLoading && !chat.isStreaming}
-        demoMode={demoMode}
-        canEdit={canEdit}
+        canClearChat={isReady && chat.messages.length > 0 && !chat.isLoading && !chat.isStreaming}
+        canEdit={isReady}
         account={account}
       />
 
@@ -274,7 +274,7 @@ export function App({ account }: { account?: ReactNode }) {
           <p className="max-w-sm text-xs text-muted-foreground">
             Give it a name, add a PDF or CSV, and ask questions about it.
           </p>
-          {canEdit && (
+          {isReady && (
             <Button size="sm" className="mt-3 gap-1 font-poppins text-xs" onClick={() => setIsNewCollectionOpen(true)}>
               <Plus className="h-3.5 w-3.5" />
               New chat
@@ -316,8 +316,8 @@ export function App({ account }: { account?: ReactNode }) {
             onOpenCitation={setSelectedCitation}
             isStreaming={chat.isStreaming}
             collectionName={activeCollection?.name ?? ""}
-            isReady={serverState === "ready" && activeCollection !== null && !chat.isLoading && !chat.loadFailed}
-            demoMode={demoMode}
+            isReady={isReady && activeCollection !== null && !chat.isLoading && !chat.loadFailed}
+            isSample={activeCollection?.is_sample ?? false}
           />
         </div>
       </main>

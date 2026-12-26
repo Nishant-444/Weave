@@ -33,8 +33,8 @@ const DEFAULT_PROMPTS = [
   },
 ];
 
-// These suit the sample documents in backend/evals/fixtures, which the public demo holds
-const DEMO_PROMPTS = [
+// These suit the sample chat, which holds the documents in backend/evals/fixtures
+const SAMPLE_PROMPTS = [
   {
     title: "Find a fact (PDF)",
     query: "In which town is the Northwind Cycles factory?",
@@ -67,7 +67,7 @@ interface ChatPanelProps {
   isStreaming: boolean;
   collectionName: string;
   isReady: boolean; // the server is awake and a chat is open
-  demoMode: boolean;
+  isSample: boolean;
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -80,13 +80,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   isStreaming,
   collectionName,
   isReady,
-  demoMode,
+  isSample,
 }) => {
   const [inputQuery, setInputQuery] = useState("");
   const messagesRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const suggestedPrompts = demoMode ? DEMO_PROMPTS : DEFAULT_PROMPTS;
+  const suggestedPrompts = isSample ? SAMPLE_PROMPTS : DEFAULT_PROMPTS;
 
   const scrollToBottom = () => {
     // Scroll only the messages: scrollIntoView would also move the page on small screens

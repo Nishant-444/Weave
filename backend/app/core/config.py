@@ -26,10 +26,6 @@ class Settings(BaseSettings):
         default=None, description="Development only: every request acts as this user, without signing in"
     )
 
-    demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
-    chat_daily_limit: int = Field(default=100, ge=1, description="Demo mode: questions per day, for all visitors together")
-    chat_minute_limit: int = Field(default=10, ge=1, description="Demo mode: questions per minute, for all visitors together")
-
     # limits, where 0 turns one off. Days follow Pacific time.
     questions_per_user_day: int = Field(default=50, ge=0, description="Questions per user per day")
     questions_per_guest: int = Field(default=3, ge=0, description="Questions per guest, in total")
