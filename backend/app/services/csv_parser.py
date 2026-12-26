@@ -4,6 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 from app.models.csv_table import ColumnDefinition
+from app.services.ingest_queue import IngestError
 
 
 RESERVED_SQL_KEYWORDS = {
@@ -118,7 +119,9 @@ def cast_value_for_sql(val: Any, sql_type: str) -> Any:
     return s
 
 
-def parse_csv_bytes(csv_bytes: bytes) -> Tuple[List[ColumnDefinition], List[Dict[str, Any]], List[str]]:
+def parse_csv_bytes(
+    csv_bytes: bytes, max_rows: Optional[int] = None,
+) -> Tuple[List[ColumnDefinition], List[Dict[str, Any]], List[str]]:
     """
     Parse CSV bytes with encoding detection:
     1. Extracts headers and creates sanitized ColumnDefinitions with inferred SQL types.
@@ -135,7 +138,7 @@ def parse_csv_bytes(csv_bytes: bytes) -> Tuple[List[ColumnDefinition], List[Dict
             continue
 
     if not text_content:
-        raise ValueError("Unable to decode CSV file with supported encodings.")
+        raise IngestError("The CSV file is empty, or its text could not be read.")
 
     # Read CSV
     f = io.StringIO(text_content)
@@ -143,7 +146,7 @@ def parse_csv_bytes(csv_bytes: bytes) -> Tuple[List[ColumnDefinition], List[Dict
     try:
         raw_headers = next(reader)
     except StopIteration:
-        raise ValueError("CSV file is completely empty.")
+        raise IngestError("CSV file is completely empty.")
 
     # Handle duplicate/blank headers
     existing_sanitized = set()
@@ -164,9 +167,11 @@ def parse_csv_bytes(csv_bytes: bytes) -> Tuple[List[ColumnDefinition], List[Dict
         if len(row) < len(raw_headers):
             row = row + [""] * (len(raw_headers) - len(row))
         raw_rows.append(row[: len(raw_headers)])
+        if max_rows is not None and len(raw_rows) > max_rows:
+            raise IngestError(f"Without an account, a CSV can have up to {max_rows:,} rows.")
 
     if not raw_rows:
-        raise ValueError("CSV contains headers but no data rows.")
+        raise IngestError("CSV contains headers but no data rows.")
 
     # Infer SQL types per column
     for col_idx, (orig_name, sanitized_name) in enumerate(header_mapping):

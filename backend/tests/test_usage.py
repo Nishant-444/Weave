@@ -20,7 +20,7 @@ from app.main import app
 from app.models.chat import ChatMessage, ChatRequest, RoutingDecision
 from app.services import insights, semantic_engine
 from app.services.pdf_parser import ExtractedChunk
-from tests.helpers import GUEST, OWNER, FakeCounts, sign_in
+from tests.helpers import GUEST, OWNER, FakeCounts, fake_transaction, sign_in
 
 COLLECTION_ID = "11111111-1111-1111-1111-111111111111"
 SAFE_MESSAGE = "Something went wrong while answering. Please try again."
@@ -326,20 +326,21 @@ class UploadLimitTests(unittest.TestCase):
     def test_oversized_upload_returns_413(self):
         client = TestClient(app, raise_server_exceptions=False)
         sign_in(self)
-        insert = AsyncMock(return_value=None)
+        conn, transaction = fake_transaction(fetchval=0, fetchrow={"id": UUID(int=2)})
         body = {"collection_id": COLLECTION_ID}
         with (
             patch.object(get_settings(), "max_upload_mb", 1),
             patch.object(ingest, "get_collection", AsyncMock(return_value={"id": UUID(COLLECTION_ID)})),
-            patch.object(db, "fetch_one", insert),
+            patch.object(db, "transaction", transaction),
+            patch.object(ingest.ingest_queue, "submit"),
         ):
             response = client.post("/upload", data=body, files={"file": ("big.csv", b"x" * (1024 * 1024 + 1))})
             self.assertEqual(response.status_code, 413)
             self.assertIn("1 MB", response.json()["detail"])
-            insert.assert_not_called()
-            # Exactly at the limit is accepted, so it goes on to the database
-            client.post("/upload", data=body, files={"file": ("ok.csv", b"x" * (1024 * 1024))})
-            insert.assert_called()
+            conn.fetchrow.assert_not_called()
+            # Exactly at the limit is accepted
+            response = client.post("/upload", data=body, files={"file": ("ok.csv", b"x" * (1024 * 1024))})
+            self.assertEqual(response.status_code, 202)
 
 
 if __name__ == "__main__":

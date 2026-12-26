@@ -1,6 +1,6 @@
-import asyncio
-import json
 import logging
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sse_starlette.sse import EventSourceResponse
 
@@ -8,7 +8,9 @@ from app.core.auth import Caller, CallerFirstRoute, current_caller
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.ownership import get_collection
+from app.core.usage import LimitReached, counting_for
 from app.models.document import UploadResponse
+from app.services.ingest_queue import ingest_queue
 from app.services.job_manager import job_manager
 from app.services.ingest_pipeline import process_pdf_document
 from app.services.csv_ingest_pipeline import process_csv_document
@@ -30,6 +32,30 @@ async def read_limited(file: UploadFile) -> bytes:
     return bytes(content)
 
 
+async def add_document(conn, owner_id: str, collection_id: UUID, filename: str, doc_type: str, file_size: int) -> UUID:
+    """Add a document that is being processed, unless its owner has too many. Needs a transaction."""
+    limit = get_settings().documents_per_user
+    if limit:
+        # Two uploads of one person wait for each other here, so that both are counted
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0));", owner_id)
+        count = await conn.fetchval(
+            "SELECT COUNT(*) FROM documents d JOIN collections c ON c.id = d.collection_id WHERE c.owner_id = $1;",
+            owner_id,
+        )
+        if count >= limit:
+            raise LimitReached(
+                "documents", f"You have reached the limit of {limit} documents. Delete one to add another.")
+    row = await conn.fetchrow(
+        """
+        INSERT INTO documents (collection_id, filename, type, status, file_size)
+        VALUES ($1, $2, $3, 'processing', $4)
+        RETURNING id;
+        """,
+        collection_id, filename, doc_type, file_size,
+    )
+    return row["id"]
+
+
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED, summary="Upload PDF or CSV document for ingestion")
 async def upload_document(
     file: UploadFile = File(..., description="PDF or CSV file to ingest"),
@@ -40,7 +66,7 @@ async def upload_document(
     Upload a PDF or CSV document.
     - PDF: Extracted per-page, chunked, and embedded into pgvector.
     - CSV (Dual Path): Loaded into a typed PostgreSQL table for SQL aggregations AND row-serialized into pgvector chunks.
-    Initiates background ingestion pipeline and returns a job_id for live SSE tracking.
+    Files are processed one at a time in the background. Returns a job_id for live SSE tracking.
     """
     target_col_id = (await get_collection(collection_id, caller))["id"]
 
@@ -58,52 +84,31 @@ async def upload_document(
 
     doc_type = "pdf" if is_pdf else "csv"
 
-    # Read file bytes
-    file_bytes = await read_limited(file)
-    file_size = len(file_bytes)
-    if file_size == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty.",
-        )
-
-    # 2. Create document record in PostgreSQL
-    query = """
-    INSERT INTO documents (collection_id, filename, type, status, file_size)
-    VALUES ($1, $2, $3, 'processing', $4)
-    RETURNING id;
-    """
-    doc_row = await db.fetch_one(query, target_col_id, filename, doc_type, file_size)
-    if not doc_row:
-        raise HTTPException(status_code=500, detail="Failed to initialize document record in database.")
-
-    doc_id_str = str(doc_row["id"])
-    col_id_str = str(target_col_id)
-
-    # 3. Create background job
-    job_id = job_manager.create_job(document_id=doc_id_str, owner_id=caller.owner_id)
-
-    # 4. Launch asynchronous ingestion pipeline in background
-    if is_pdf:
-        asyncio.create_task(
-            process_pdf_document(
-                document_id=doc_id_str,
-                collection_id=col_id_str,
-                filename=filename,
-                pdf_bytes=file_bytes,
-                job_id=job_id,
+    # 2. Keep a place in the queue before the file is held in memory
+    with ingest_queue.reserve():
+        file_bytes = await read_limited(file)
+        if not file_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is empty.",
             )
-        )
-    else:
-        asyncio.create_task(
-            process_csv_document(
-                document_id=doc_id_str,
-                collection_id=col_id_str,
-                filename=filename,
-                csv_bytes=file_bytes,
-                job_id=job_id,
-            )
-        )
+
+        # 3. Create document record in PostgreSQL
+        async with db.transaction() as conn:
+            document_id = await add_document(
+                conn, caller.owner_id, target_col_id, filename, doc_type, len(file_bytes))
+        doc_id_str = str(document_id)
+        col_id_str = str(target_col_id)
+
+        # 4. Process the file when the ones before it are finished
+        job_id = job_manager.create_job(document_id=doc_id_str, owner_id=caller.owner_id)
+        process = process_pdf_document if is_pdf else process_csv_document
+
+        async def job() -> None:
+            with counting_for(caller):
+                await process(doc_id_str, col_id_str, filename, file_bytes, job_id)
+
+        ingest_queue.submit(job)
 
     return UploadResponse(
         document_id=doc_id_str,
@@ -111,7 +116,7 @@ async def upload_document(
         filename=filename,
         collection_id=col_id_str,
         status="processing",
-        message=f"{doc_type.upper()} uploaded successfully. Ingestion pipeline running in background.",
+        message=f"{doc_type.upper()} uploaded successfully. It is processed in the background.",
     )
 
 

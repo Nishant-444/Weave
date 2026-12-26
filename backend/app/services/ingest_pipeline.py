@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.database import db
 from app.services.pdf_parser import extract_pdf_text_by_pages, chunk_extracted_pages
 from app.services.embedding import embedding_service
+from app.services.ingest_queue import IngestLimits, fail_document
 from app.services.insights import save_pdf_insights
 from app.services.job_manager import job_manager
 
@@ -20,7 +21,8 @@ async def process_pdf_document(
     filename: str,
     pdf_bytes: bytes,
     job_id: str,
-) -> None:
+    limits: IngestLimits = IngestLimits(),
+) -> bool:
     """
     Asynchronous end-to-end PDF ingestion pipeline:
     1. Parsing: Extract per-page text via PyMuPDF.
@@ -30,6 +32,7 @@ async def process_pdf_document(
     5. Storage: Insert chunks and vectors into Postgres/pgvector chunks table.
     6. Insights: Save key metrics for the dashboard cards.
     7. Done: Update document status and emit final progress event.
+    Returns whether it worked. It never raises.
     """
     try:
         # --- Stage 1: Parsing ---
@@ -41,7 +44,7 @@ async def process_pdf_document(
         )
 
         # PyMuPDF extraction in thread pool to avoid blocking async event loop
-        pages = await asyncio.to_thread(extract_pdf_text_by_pages, pdf_bytes)
+        pages = await asyncio.to_thread(extract_pdf_text_by_pages, pdf_bytes, limits.max_pages)
         total_pages = len(pages)
 
         # Update document page count and store pages in document_pages table
@@ -102,7 +105,7 @@ async def process_pdf_document(
                 total_pages=total_pages,
                 total_chunks=0,
             )
-            return
+            return True
 
         # --- Stage 3: Batch Embeddings ---
         await job_manager.emit_event(
@@ -183,23 +186,8 @@ async def process_pdf_document(
             total_chunks=total_chunks,
         )
         logger.info(f"Document {document_id} ({filename}) ingested successfully.")
+        return True
 
     except Exception as e:
-        error_msg = str(e)
-        logger.error(f"Error ingesting document {document_id}: {error_msg}", exc_info=True)
-        try:
-            await db.execute(
-                "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;",
-                error_msg,
-                UUID(document_id),
-            )
-        except Exception:
-            pass
-
-        await job_manager.emit_event(
-            job_id=job_id,
-            stage="failed",
-            progress_percent=100,
-            message=f"Ingestion failed: {error_msg}",
-            error=error_msg,
-        )
+        await fail_document(document_id, job_id, e)
+        return False
