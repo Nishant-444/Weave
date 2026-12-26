@@ -1,6 +1,6 @@
 # Part 5: Going Live Implementation Plan
 
-**Status:** Tasks 1-4 done on 2026-12-24. Task 5 is on hold until Weave is ready to launch.
+**Status:** Replaced by `2026-12-26-accounts-step-4-launch.md`. Tasks 1-4 were built on 2026-12-24; Task 5 will not be done from this plan.
 
 **Goal:** Put a safe, read-only demo of Weave at a public link, at no cost.
 
