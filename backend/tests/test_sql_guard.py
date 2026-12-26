@@ -21,6 +21,8 @@ REJECTED = [
     "WITH d AS (DELETE FROM csv_doc_a RETURNING *) SELECT * FROM d",
     "SELECT query_to_xml('select * from chunks', true, true, '') FROM csv_doc_a",
     "SELECT pg_sleep(100) FROM csv_doc_a",
+    # Would leave the collection's database role, so the guard is the only thing that stops it
+    "SELECT set_config('role', 'none', true) FROM csv_doc_a",
     "SELECT * INTO x FROM csv_doc_a",
     "SELECT * FROM csv_doc_a FOR UPDATE",
     "SELECT 1; DROP TABLE chunks",

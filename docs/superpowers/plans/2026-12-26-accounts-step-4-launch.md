@@ -46,6 +46,13 @@
 - [ ] **Step 2: Implement** with the standard library: HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}`, using the base64 part of the `whsec_` secret, and `hmac.compare_digest`. Check this against Svix's current guide for manual verification. Add the path to `OPEN_PATHS` in `tests/test_ownership.py`.
 - [ ] **Step 3: Run all backend tests**, then commit `feat: delete a person's data with their account`
 
+### Task 1b: Make the AI SQL role impossible to leave
+
+Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query with `set_config`, so only the SQL check prevents it.
+
+- [ ] **Step 1: Run AI-written SQL on a separate connection**, logged in as its own database user (`SQL_DATABASE_URL`). That user owns nothing and has no rights except to switch to the collection roles, so leaving a role gives it nothing. It can still switch to another collection's role, so first decide with Nishant whether that is enough, or whether each collection needs its own login.
+- [ ] **Step 2: Check on the real database**, rolled back: after `set_config('role', 'none', true)`, reading `documents` through `query_to_xml` fails.
+
 ### Task 2: Survive a sleeping server
 
 **Files:** Modify `frontend/src/lib/api.ts`, `frontend/src/App.tsx`, `frontend/src/hooks/useChat.ts`
