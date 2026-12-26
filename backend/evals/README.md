@@ -12,7 +12,14 @@
 
 ## Run
 
-Start the backend, then run this from `backend/`:
+Start the backend with `LOCAL_USER_ID=user_eval`, so that no sign-in is needed. Set it only for that process, not in `.env`:
+
+```bash
+LOCAL_USER_ID=user_eval uv run uvicorn app.main:app --port 8001
+# PowerShell: $env:LOCAL_USER_ID="user_eval"; uv run uvicorn app.main:app --port 8001
+```
+
+Then run this from `backend/`:
 
 ```bash
 uv run python -m evals.run --base-url http://localhost:8001 --delay 5

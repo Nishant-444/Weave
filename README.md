@@ -39,9 +39,9 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
   - High-resolution **Tesseract OCR fallback** for scanned pages, infographics, diagrams, and non-selectable image text.
 - **Dual-Provider LLM Resilience Layer**:
   - Primary provider: Google Gemini (`gemini-3.5-flash-lite`).
-  - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b` / `llama-3.3-70b-versatile`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`) or overload (`503`, `UNAVAILABLE`).
+  - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`) or overload (`503`, `UNAVAILABLE`).
 - **Proactive Insight Cards**: Each upload shows its key numbers above the chat. PDF values use one LLM request and are kept only if they appear in the source text; CSV totals and averages are calculated in SQL with no LLM.
-- **Multi-Tenant Collections**: Complete data isolation across collections—every table, chunk, and dynamic SQL table is partitioned by `collection_id`.
+- **Private Accounts**: People sign in with Clerk. Each collection (called a chat on the page) has one owner, and nobody else can read, change or detect it.
 - **Real-time Server-Sent Events (SSE)**: Full token-by-token streaming and live multi-stage ingestion progress tracking (`parsing` → `chunking`/`storing` → `embedding` → `extracting_insights` → `done`).
 - **Minimalist Modern Frontend**: Built with React 18, TypeScript, Vite, Tailwind CSS, and shadcn/ui. Includes full-text PDF viewer, CSV tabular preview, token-streaming chat, and an interactive citation inspection drawer.
 
@@ -148,7 +148,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 | **Backend API** | FastAPI (Python) | `0.115.0` | Asynchronous REST & Server-Sent Events (SSE) streaming API |
 | **Package Manager** | `uv` (Astral) | `0.4+` | Blazing-fast Rust package manager & deterministic lockfile (`uv.lock`) |
 | **Database Pool** | `asyncpg` | `0.29.0` | Raw SQL connection pool with statement caching control for poolers |
-| **Database** | PostgreSQL | `14+ / 16` | Relational multi-tenant document and metadata storage |
+| **Sign-in** | Clerk + PyJWT | `@clerk/react 6` | Sign-up, sign-in and account menu; the backend checks session tokens locally |
+| **Database** | PostgreSQL | `16+` | Relational multi-tenant document and metadata storage |
 | **Vector Database** | `pgvector` | `0.8.0+` | HNSW cosine similarity indexing (`<=>`) for dense vectors |
 | **Embeddings** | `fastembed` (ONNX) | `0.7.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
 | **PDF Extraction** | PyMuPDF (`fitz`) | `1.24.0+` | Fast structural text, page offset, and layout extraction |
@@ -188,9 +189,10 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 
 ### Core Relational Tables
 
-1. **`collections`**: Tenant isolation namespace.
+1. **`collections`**: One chat with its documents. Everything below gets its owner through it.
    - `id` (UUID, Primary Key)
-   - `name` (TEXT, Unique)
+   - `owner_id` (TEXT: the Clerk user ID; a collection without an owner is seen by nobody)
+   - `name` (TEXT, unique per owner, ignoring capitals)
    - `description` (TEXT)
    - `created_at` (TIMESTAMPTZ)
 2. **`documents`**: Parent record for uploaded PDF/CSV files.
@@ -229,19 +231,21 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 
 **Base URL:** `/` or `/api`
 
+Every endpoint except `/` and `/health` needs `Authorization: Bearer <Clerk session token>`, or [local mode](#sign-in). Without a valid token the answer is 401. Someone else's ID gives 404, the same as an ID that does not exist.
+
 ### Endpoint Categories
 
 #### 1. Collection Management
 ```http
-GET    /collections           - List all collections with document counts
-POST   /collections           - Create a new collection namespace
+GET    /collections           - List your collections with document counts
+POST   /collections           - Create a collection
 GET    /collections/{id}      - Retrieve metadata for a specific collection
-DELETE /collections/{id}      - Delete a collection, its documents and its dynamic SQL tables (not Default)
+DELETE /collections/{id}      - Delete a collection, its documents and its dynamic SQL tables
 ```
 
 #### 2. Document Ingestion & Exploration
 ```http
-POST   /upload                - Multipart upload (.pdf or .csv, up to MAX_UPLOAD_MB); returns document_id and job_id
+POST   /upload                - Multipart upload (file and collection_id; .pdf or .csv, up to MAX_UPLOAD_MB); returns document_id and job_id
 GET    /ingest/progress/{id}  - SSE stream broadcasting live stage events (parsing -> chunking -> embedding -> extracting_insights -> done)
 GET    /documents             - List documents in a collection (?collection_id=<UUID>)
 GET    /insights              - Key metric cards for a collection (?collection_id=<UUID>)
@@ -307,14 +311,18 @@ GET    /                      - Root service identification endpoint
    - The SQL that runs is regenerated from the checked parse tree, so it is exactly what was checked.
 2. **Read-Only Transaction:**
    - Queries run in a read-only PostgreSQL transaction with a 10-second statement timeout.
-3. **Multi-Tenant Isolation:**
-   - All vector lookups, document queries, and SQL table lookups are explicitly scoped to the active `collection_id`.
-4. **Environment & Secret Protection:**
+3. **A Database Role per Collection (`sql_roles.py`):**
+   - Generated SQL runs as a role that can only read that collection's CSV tables, so a mistake in the guard exposes nothing else.
+   - The database user in `DATABASE_URL` needs permission to create roles (`CREATEROLE`).
+4. **Ownership (`auth.py`, `ownership.py`):**
+   - Clerk session tokens are checked with Clerk's public key: signature, expiry, issuer and the page they were made for.
+   - Collections and documents are loaded through two shared functions that require the caller to be the owner. A test lists every route of the app and fails if one does not check the caller.
+5. **Environment & Secret Protection:**
    - API keys and database URLs are loaded strictly via Pydantic `BaseSettings` (`SecretStr`) and excluded from logs and version control.
-5. **Read-Only Demo Mode (`DEMO_MODE=true`):**
+6. **Read-Only Demo Mode (`DEMO_MODE=true`):**
    - Every request except reading and `POST /chat` returns 403, so new endpoints are blocked by default.
    - Questions are limited per minute and per day for all visitors together, because visitor addresses can be faked.
-6. **Safe Error Messages:**
+7. **Safe Error Messages:**
    - When an answer fails, the visitor sees a general message, and the details go to the server log.
 
 ---
@@ -326,7 +334,8 @@ GET    /                      - Root service identification endpoint
 ```bash
 Python 3.11+
 Node.js 18+ & pnpm
-PostgreSQL 14+ with pgvector 0.8+ extension (or Supabase)
+PostgreSQL 16+ with pgvector 0.8+ extension (such as Neon)
+A free Clerk account (not needed for local mode)
 Tesseract OCR (for scanned PDF image extraction)
 ```
 
@@ -352,9 +361,31 @@ Tesseract OCR (for scanned PDF image extraction)
 
 ---
 
+### Sign-in
+
+Weave uses [Clerk](https://clerk.com) for accounts. Create an application there in development mode, with email and password, a required email code at sign-up, and social sign-in turned off. Then copy these from its dashboard, under **API keys**. None of them is secret, and Weave does not need Clerk's secret key.
+
+| Setting | Where | Value |
+|---|---|---|
+| `CLERK_JWT_KEY` | `backend/.env` | JWKS public key (PEM), on one line with `\n` for each line break |
+| `CLERK_ISSUER` | `backend/.env` | Frontend API URL |
+| `CLERK_AUTHORIZED_PARTIES` | `backend/.env` | Address of the page: `http://localhost:5173` |
+| `VITE_CLERK_PUBLISHABLE_KEY` | `frontend/.env.local` | Publishable key |
+
+**Local mode, without Clerk:** set `LOCAL_USER_ID=user_local` in `backend/.env` and leave `VITE_CLERK_PUBLISHABLE_KEY` empty. Every request then acts as that user. The server refuses to start with it unless `APP_ENV=development`.
+
+**Collections from before accounts existed** have no owner, so nobody sees them. Start the new version once, then give them all to one user, with the ID shown in Clerk's dashboard under **Users**:
+
+```bash
+cd backend
+uv run python -m app.db.assign_owner user_your_id_here
+```
+
+---
+
 ### Option A: 1-Command Docker Compose Setup
 
-Run the complete 3-tier stack (PostgreSQL + pgvector, Backend, Nginx Frontend) with one command:
+First set the four Clerk values above as environment variables, or in a `.env` file next to `docker-compose.yml`. Local mode does not work here, because these containers run in production mode. Then run the complete 3-tier stack (PostgreSQL + pgvector, Backend, Nginx Frontend) with one command:
 
 **Linux / macOS:**
 ```bash
@@ -411,7 +442,7 @@ uv sync
 
 # Configure environment
 cp .env.example .env   # Windows: copy .env.example .env
-# Edit .env with your DATABASE_URL and GEMINI_API_KEY
+# Edit .env with your DATABASE_URL, GEMINI_API_KEY, and the Clerk settings or LOCAL_USER_ID
 
 # Start FastAPI development server
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
@@ -457,6 +488,9 @@ cd frontend
 # Install dependencies
 pnpm install
 
+# Configure sign-in (skip this for local mode)
+cp .env.example .env.local   # Windows: copy .env.example .env.local
+
 # Start Vite development server
 pnpm dev
 ```
@@ -486,13 +520,15 @@ curl http://localhost:8001/health
 }
 ```
 
+The examples below use local mode. Replace `<COLLECTION_ID>` with an `id` from `curl http://localhost:8001/collections`.
+
 ### 2. Semantic Vector Q&A (PDFs)
 ```bash
 curl -N -X POST http://localhost:8001/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "What are the core approaches for solving dynamic programming questions?",
-    "collection_id": "Default"
+    "collection_id": "<COLLECTION_ID>"
   }'
 ```
 
@@ -519,7 +555,7 @@ curl -N -X POST http://localhost:8001/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "What is the total revenue and average operating margin for Apex Systems across all quarters?",
-    "collection_id": "Default"
+    "collection_id": "<COLLECTION_ID>"
   }'
 ```
 
@@ -563,6 +599,8 @@ Weave answered **25 of 25** test questions correctly on 2026-12-24, using `gemin
 
 ## Public Demo
 
+> **Do not follow this yet.** The read-only demo is being replaced by accounts and a guest trial, and these steps will be rewritten before launch. See [the design](./docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md).
+
 A free, read-only copy: Vercel hosts the frontend, Render the backend, and a separate Neon database the documents. Everything in that database is public.
 
 1. **Database:** Create a new Neon project, only for the demo. Singapore is closest to the region in `render.yaml`.
@@ -582,8 +620,8 @@ Weave/
 ├── backend/
 │   ├── app/
 │   │   ├── api/                     # Route endpoints (chat, collections, documents, health, ingest)
-│   │   ├── core/                    # Settings (Pydantic) & asyncpg database pool
-│   │   ├── db/                      # Schema DDL initialization & pgvector extensions
+│   │   ├── core/                    # Settings, sign-in, ownership & asyncpg database pool
+│   │   ├── db/                      # Schema, database roles for CSV questions, assign_owner command
 │   │   ├── models/                  # Pydantic data contracts (chat, citations, documents, jobs)
 │   │   ├── services/
 │   │   │   ├── citations.py         # Keeps only the sources an answer cites
@@ -613,6 +651,7 @@ Weave/
 │   │   ├── lib/                     # Dynamic API helper & utilities
 │   │   ├── types/                   # TypeScript interface definitions
 │   │   ├── App.tsx                  # Main layout & state orchestrator
+│   │   ├── AuthGate.tsx             # Sign-in, and the app for the current user
 │   │   └── main.tsx
 │   ├── Dockerfile                   # Multi-stage production container
 │   ├── nginx.conf                   # Nginx reverse proxy configuration
@@ -637,7 +676,7 @@ Weave/
 ### Planned Enhancements (v2.0)
 - Cross-encoder re-ranking (`FlashRank` / `bge-reranker-small`) for refined top-k precision.
 - Celery + Redis distributed worker task queue for massive multi-document bulk ingestion.
-- User authentication with Supabase Auth / Clerk and Row-Level Security (RLS).
+- Saved chats, a guest trial and usage limits per person.
 
 ---
 
