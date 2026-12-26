@@ -53,9 +53,11 @@ class RouteQueryTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     patch.object(chat, engine, answer),
                     patch.object(chat, "get_collection", AsyncMock(return_value={"id": COLLECTION})),
+                    patch.object(chat, "recent_history", AsyncMock(return_value=HISTORY)),
+                    patch.object(chat, "save_exchange", AsyncMock()),
                 ):
                     response = await chat.chat_endpoint(
-                        ChatRequest(query="and in 2024?", collection_id=str(COLLECTION), history=HISTORY), OWNER
+                        ChatRequest(query="and in 2024?", collection_id=str(COLLECTION)), OWNER
                     )
                     events = [event async for event in response.body_iterator]
                 answer.assert_awaited_once_with(REWRITTEN, COLLECTION)

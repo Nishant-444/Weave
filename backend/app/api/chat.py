@@ -5,9 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
 from app.core.auth import Caller, current_caller
+from app.core.config import get_settings
 from app.core.ownership import get_collection
 from app.core.usage import UsageLimitReached, claim_chat_request
 from app.models.chat import ChatRequest, RoutingDecision
+from app.services.chat_history import recent_history, save_exchange
 from app.services.citations import cited_only
 from app.services.query_router import route_query
 from app.services.semantic_engine import stream_semantic_rag
@@ -27,6 +29,7 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
     2. 'semantic' path performs pgvector top-k retrieval + Gemini response with grounded citations.
     3. 'sql' path translates question to SQL against typed PostgreSQL tables + computes exact aggregations.
     4. Streams tokens, routing events, and final deterministic citation metadata via SSE.
+    5. Saves the question with its finished answer. "saved" in the last event says whether that worked.
     """
     query = payload.query.strip()
     if not query:
@@ -35,12 +38,16 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
             detail="Query cannot be empty.",
         )
 
+    # The evaluation sends its own conversations, which must not mix with saved ones
+    uses_own_history = payload.history is not None and bool(get_settings().local_user_id)
+
     try:
         # Before counting, so that a wrong ID uses nothing
         collection_id = (await get_collection(payload.collection_id, caller))["id"]
+        history = payload.history if uses_own_history else await recent_history(collection_id, caller.owner_id)
         await claim_chat_request()
         # 1. Routing classification
-        routing_decision: RoutingDecision = await route_query(query, collection_id, payload.history)
+        routing_decision: RoutingDecision = await route_query(query, collection_id, history)
     except HTTPException:
         raise
     except UsageLimitReached as e:
@@ -98,12 +105,21 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
             }),
         }
 
+        saved = False
+        if answer.strip() and not uses_own_history:
+            try:
+                await save_exchange(collection_id, caller.owner_id, query, answer, routing_decision, citations)
+                saved = True
+            except Exception as e:
+                logger.error(f"Error while saving an answer: {e}")
+
         # Event 4: Stream done
         yield {
             "event": "done",
             "data": json.dumps({
                 "status": "completed",
                 "route": routing_decision.route,
+                "saved": saved,
             }),
         }
 

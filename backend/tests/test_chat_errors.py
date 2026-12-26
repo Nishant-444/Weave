@@ -13,9 +13,14 @@ COLLECTION_ID = "11111111-1111-1111-1111-111111111111"
 
 class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        patcher = patch.object(chat, "get_collection", AsyncMock(return_value={"id": UUID(COLLECTION_ID)}))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, mock in {
+            "get_collection": AsyncMock(return_value={"id": UUID(COLLECTION_ID)}),
+            "recent_history": AsyncMock(return_value=[]),
+            "save_exchange": AsyncMock(),
+        }.items():
+            patcher = patch.object(chat, name, mock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def events_when_engine_fails(self, route, engine):
         decision = RoutingDecision(route=route, reason="test", standalone_query="test?")
