@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
+from app.core.auth import warn_if_nobody_can_sign_in
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.demo import DemoModeMiddleware
@@ -30,7 +31,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan context manager handling database connection and schema initialization."""
-    
+    warn_if_nobody_can_sign_in()
     await db.connect()
     
     try:
