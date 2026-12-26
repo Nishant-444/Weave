@@ -1,4 +1,5 @@
 import { apiFetch, errorFrom } from "@/lib/api";
+import { waitForServer } from "@/lib/health";
 
 const STORAGE_KEY = "weave_guest_token";
 const CLAIM_TIMEOUT_MS = 20_000;
@@ -63,26 +64,24 @@ export interface Claim {
 let claiming: Promise<Claim | null> | null = null;
 
 /**
- * Move the trial's chat to the account that has just signed in. Returns null when nothing was moved.
- * If the server cannot be reached, the token is kept, so that the next visit tries again.
+ * Move the trial's chat to the account that has just signed in. Returns null when there is no trial to move.
+ * Throws when it did not work. The token is then kept, so that it can be tried again.
  */
 export function claimGuest(): Promise<Claim | null> {
   const token = guestToken();
   if (!token) return Promise.resolve(null);
   claiming ??= (async () => {
-    try {
-      const res = await apiFetch("/guest/claim", {
-        method: "POST",
-        headers: { "X-Guest-Token": token },
-        signal: AbortSignal.timeout(CLAIM_TIMEOUT_MS),
-      });
-      if (res.ok || res.status === 404) forgetGuestToken();
-      if (!res.ok) return null;
-      return { collectionId: (await res.json()).collection_id };
-    } catch (e) {
-      console.error("Failed to move the trial to the account:", e);
-      return null;
-    }
+    // A sleeping server takes about a minute to start
+    if (!(await waitForServer(new AbortController().signal))) throw new Error("The server did not answer.");
+    const res = await apiFetch("/guest/claim", {
+      method: "POST",
+      headers: { "X-Guest-Token": token },
+      signal: AbortSignal.timeout(CLAIM_TIMEOUT_MS),
+    });
+    if (res.ok || res.status === 404) forgetGuestToken();
+    if (res.status === 404) return null;
+    if (!res.ok) throw await errorFrom(res, "The trial could not be moved.");
+    return { collectionId: (await res.json()).collection_id };
   })().finally(() => {
     claiming = null;
   });

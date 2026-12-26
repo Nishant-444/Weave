@@ -135,6 +135,7 @@ class SaveInsightsTests(unittest.IsolatedAsyncioTestCase):
             (insights.db, "execute_many", execute_many),
             (insights.db, "fetch_all_readonly", self.fetch),
             (insights, "generate_llm_text", self.generate),
+            (insights, "check_daily_ai_requests", AsyncMock()),
         ]:
             patcher = patch.object(target, name, mock)
             patcher.start()

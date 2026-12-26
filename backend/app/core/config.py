@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     ai_requests_per_minute: int = Field(default=12, ge=0, description="AI requests per minute, for everyone together")
     guest_uploads_per_day: int = Field(default=20, ge=0, description="Uploads per day, for all guests together")
     documents_per_user: int = Field(default=50, ge=0, description="Documents per user")
+    uploads_per_user_day: int = Field(default=50, ge=0, description="Uploads per user and day, deleted files included")
 
     max_upload_mb: int = Field(default=20, ge=1, description="Largest accepted upload in MB")
     database_url: str = Field(

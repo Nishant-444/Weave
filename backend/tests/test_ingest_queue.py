@@ -107,6 +107,7 @@ class UploadTests(unittest.TestCase):
             (ingest, "ingest_queue", self.queue),
             (ingest.db, "transaction", transaction),
             (get_settings(), "documents_per_user", 50),
+            (get_settings(), "uploads_per_user_day", 50),
         ]:
             patcher = patch.object(target, name, value)
             patcher.start()
@@ -126,12 +127,13 @@ class UploadTests(unittest.TestCase):
             self.conn.fetchval.return_value = 49
             self.assertEqual(self.client.post("/upload", **UPLOAD).status_code, 202)
             # One connection, so one transaction. The lock makes two uploads of one person wait for each other.
-            lock, count, insert = self.statements()
+            lock, count, claim, insert = self.statements()
             self.assertIn("pg_advisory_xact_lock", lock)
             self.assertIn("COUNT(*)", count)
+            self.assertEqual(claim, usage.CLAIM_SQL)
             self.assertIn("INSERT INTO documents", insert)
             self.assertEqual(self.conn.execute.await_args.args[1:], (OWNER.owner_id,))
-            self.assertEqual(self.conn.fetchval.await_args.args[1:], (OWNER.owner_id,))
+            self.assertEqual(self.conn.fetchval.await_args_list[0].args[1:], (OWNER.owner_id,))
             submit.assert_called_once()
 
             self.conn.fetchval.return_value = 50
@@ -141,6 +143,25 @@ class UploadTests(unittest.TestCase):
             }))
             self.assertEqual(self.conn.fetchrow.await_count, 1)
             submit.assert_called_once()
+
+    def test_daily_upload_limit(self):
+        """Deleting a file makes room for another, but each PDF uses an AI request."""
+        async def fetchval(sql, *args):
+            if sql == usage.CLAIM_SQL:
+                self.assertEqual(args, (f"uploads:{OWNER.owner_id}", 50))
+                return None
+            return 0
+
+        self.conn.fetchval.side_effect = fetchval
+        with patch.object(self.queue, "submit"):
+            response = self.client.post("/upload", **UPLOAD)
+            self.assertEqual((response.status_code, response.json()), (429, {
+                "detail": "You have used today's 50 uploads. More are available after midnight Pacific time.",
+                "code": "user_uploads",
+            }))
+            self.conn.fetchrow.assert_not_called()
+            with patch.object(get_settings(), "uploads_per_user_day", 0):
+                self.assertEqual(self.client.post("/upload", **UPLOAD).status_code, 202)
 
     def test_zero_turns_the_document_limit_off(self):
         self.conn.fetchval.return_value = 10_000
@@ -181,7 +202,7 @@ class PipelineCase(unittest.IsolatedAsyncioTestCase):
         """Both places where people see the error."""
         self.assertEqual(self.jobs.jobs[self.job_id].stage, "failed")
         self.assertEqual(self.jobs.jobs[self.job_id].error, message)
-        [saved] = [c.args for c in self.execute.await_args_list if "status = 'failed'" in c.args[0]]
+        [saved] = [c.args for c in self.conn.execute.await_args_list if "status = 'failed'" in c.args[0]]
         self.assertEqual(saved[1:], (message, UUID(DOCUMENT)))
 
 
@@ -196,7 +217,7 @@ class PipelineTests(PipelineCase):
     async def test_unexpected_errors_are_hidden(self):
         for kind in ("pdf", "csv"):
             with self.subTest(kind):
-                self.execute.reset_mock()
+                self.conn.execute.reset_mock()
                 self.embed.side_effect = RuntimeError("db.internal refused")
                 content = pdf(1) if kind == "pdf" else b"x\n1\n"
                 with self.assertLogs("uvicorn.error", level="ERROR") as logs:
@@ -211,7 +232,7 @@ class PipelineTests(PipelineCase):
             ("pdf", b"not a pdf", "This file could not be processed."),
         ]:
             with self.subTest(kind), self.assertLogs("uvicorn.error", level="ERROR"):
-                self.execute.reset_mock()
+                self.conn.execute.reset_mock()
                 await self.process(kind, content)
                 self.assert_failed_with(message)
 
@@ -219,6 +240,7 @@ class PipelineTests(PipelineCase):
         self.assertIs(await self.process("pdf", pdf(50), GUEST_LIMITS), True)
         self.embed.reset_mock()
         self.insights.reset_mock()
+        self.conn.execute.reset_mock()
         with (
             self.assertLogs("uvicorn.error", level="ERROR"),
             patch("app.services.pdf_parser.pytesseract.image_to_string") as ocr,
@@ -239,6 +261,18 @@ class PipelineTests(PipelineCase):
         for work in (self.embed, self.insights, self.db.execute_many):
             work.assert_not_called()
 
+    async def test_failed_file_leaves_nothing_to_search(self):
+        """Search and SQL do not check the status, so a second upload would count everything twice."""
+        self.insights.side_effect = RuntimeError("late failure")  # after the chunks and the table are saved
+        for kind, content in [("pdf", pdf(1)), ("csv", b"x\n1\n")]:
+            with self.subTest(kind), self.assertLogs("uvicorn.error", level="ERROR"):
+                self.conn.execute.reset_mock()
+                self.assertIs(await self.process(kind, content), False)
+                statements = [c.args[0] for c in self.conn.execute.await_args_list]
+                for table in ("chunks", "document_pages", "insights", "csv_tables"):
+                    self.assertIn(f"DELETE FROM {table} WHERE document_id = $1;", statements)
+                self.assertIn(f'DROP TABLE IF EXISTS "csv_doc_{UUID(DOCUMENT).hex}";', statements)
+
     async def test_users_have_no_page_or_row_limit(self):
         self.assertIs(await self.process("pdf", pdf(51)), True)
         self.assertIs(await self.process("csv", b"x\n" + b"1\n" * 5001), True)
@@ -249,6 +283,7 @@ class PipelineTests(PipelineCase):
 
         self.patch(insights, "AI_TIMEOUT_SECONDS", 0.01)
         self.patch(insights, "generate_llm_text", never_answers)
+        self.patch(insights, "check_daily_ai_requests", AsyncMock())
         with self.assertLogs("uvicorn.error", level="ERROR") as logs:
             async with asyncio.timeout(1):
                 self.assertEqual(await insights.save_pdf_insights(DOCUMENT, COLLECTION, [ExtractedChunk(1, 0, "5")]), 0)
@@ -265,7 +300,7 @@ class GiveBackTests(PipelineCase):
                 self.assertEqual(args, (UUID(DOCUMENT),))
                 stage_then.append(self.jobs.jobs[self.job_id].stage)
 
-        self.execute.side_effect = execute
+        self.conn.execute.side_effect = execute
         with self.assertLogs("uvicorn.error", level="ERROR"):
             await self.process("csv", b"x\n")
         self.assertEqual(stage_then, ["parsing"])
@@ -292,12 +327,13 @@ class InterruptedTests(PipelineCase):
             ("The server restarted. Please upload the file again.", UUID(int=n)) for n in (1, 2)
         ])
 
-    async def test_interrupted_csv_loses_its_table(self):
-        """Its rows may be incomplete, and a table that was never registered is found by nothing else."""
-        await self.fail_interrupted((1, "pdf"), (2, "csv"))
+    async def test_interrupted_document_loses_its_contents(self):
+        """They may be incomplete, and a table that was never registered is found by nothing else."""
+        await self.fail_interrupted((2, "csv"))
         statements = [s[0] for s in self.statements()]
-        self.assertEqual([s for s in statements if "DROP" in s], [f'DROP TABLE IF EXISTS "csv_doc_{UUID(int=2).hex}";'])
-        self.assertIn("DELETE FROM csv_tables WHERE document_id = $1;", statements)
+        self.assertIn(f'DROP TABLE IF EXISTS "csv_doc_{UUID(int=2).hex}";', statements)
+        for table in ("chunks", "document_pages", "insights", "csv_tables"):
+            self.assertIn(f"DELETE FROM {table} WHERE document_id = $1;", statements)
 
     async def test_guest_gets_their_upload_back(self):
         await self.fail_interrupted((1, "pdf"))
