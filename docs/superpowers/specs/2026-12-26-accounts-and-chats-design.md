@@ -148,7 +148,7 @@ All are settings, and 0 turns a limit off. Starting values **(call)**:
 | Files processed at once | 1; others wait in the queue |
 
 - The shared limits count real AI requests (2-4 per question, 1 per PDF upload), because that is what the providers count. A question starts only if there is room, and may finish slightly over the limit.
-- **Checked 2026-12-26:** Gemini does not report its limits through the API. Other sites report about 500 requests a day and 10-15 a minute for free Flash-Lite. Nishant needs to confirm this in Google AI Studio, and the values above follow from it. Groq reports 100 requests a day and 8,000 tokens a minute, so it is only a small backup.
+- **Checked 2026-12-26:** Google AI Studio shows 15 requests a minute, 250,000 tokens a minute and 500 requests a day for free Gemini 3.5 Flash-Lite. These belong to the Google project, so any other app using the same project shares them. Groq reports 100 requests a day and 8,000 tokens a minute, so it is only a small backup.
 - Days follow Pacific time, as now. `core/usage.py` is extended, not replaced.
 - Messages say which limit was reached and when to return. Only the guest limit suggests signing up.
 - `DEMO_MODE` and its middleware are removed. The 1 MB body limit is kept for every request except uploads.
