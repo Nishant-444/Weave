@@ -1,0 +1,145 @@
+# Accounts Step 3: Guest Trial and Limits Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Visitors can try Weave on one file or the sample without an account, and nobody can drain the AI quota.
+
+**Architecture:** A guest is a second kind of caller, identified by a random token whose hash is stored. Guests own collections in the same way as users, so signing up only changes the owner. All limits live in `core/usage.py` and are counted in the database with single statements.
+
+**Tech Stack:** FastAPI, asyncpg, React, `@clerk/react`
+
+**Spec:** `docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md` ("Guest trial", "Limits")
+
+**Needs:** steps 1 and 2 finished.
+
+## Global Constraints
+
+- The Global Constraints of step 1 apply, except the rule about pushing.
+- Default limits, as settings where 0 turns one off: 50 questions per user per day; 3 per guest; 450 AI requests per day, of which guests use at most 200; 12 AI requests per minute; 20 guest uploads per day for all guests together; 50 documents per user.
+- Guest files: 5 MB, 50 PDF pages, 5,000 CSV rows. A guest gets one upload.
+- Guest data expires after 24 hours. Days follow Pacific time.
+- One file is processed at a time.
+- An invalid user token gives 401. It never falls back to guest access.
+
+## Review Focus
+
+1. Two questions sent at once by a guest with one left: only one is answered (Tasks 1 and 6).
+2. Signing up while their file is still processing: it finishes, and appears in their account (Tasks 3 and 5).
+3. A guest returns after 24 hours: they see a fresh trial and a short explanation, not an error (Task 5).
+4. The server restarts during processing: the document is marked as failed, not "processing" forever, and a guest gets their upload back (Task 2).
+5. The browser blocks local storage: the trial still works until the page is closed (Task 5).
+
+## Decisions made while planning
+
+- At most 5 files wait in the queue, because waiting files are held in memory on a 512 MB server. The next upload gets "Weave is busy. Please try again in a few minutes."
+- Creating guests is limited to 30 a minute for everyone together, so that a script cannot fill the table.
+- Processing errors shown to people are written by Weave. Raw database and library errors are only logged.
+
+---
+
+### Task 1: Limits that count AI requests
+
+**Files:** Modify `backend/app/core/usage.py`, `backend/app/core/config.py`, `backend/app/llm.py`, `backend/app/api/chat.py`, `backend/app/db/schema.py`, `backend/app/main.py`, `backend/.env.example`; Test `backend/tests/test_usage.py`
+
+**Interfaces:** Produces
+- `class LimitReached(Exception)` with `code: str` and `message: str`. `main.py` turns it into 429 with `{"detail": message, "code": code}`
+- Codes: `user_questions`, `guest_questions`, `guest_upload`, `ai_quota`, `busy`, `documents`
+- `counting_for(caller: Caller)`: context manager that marks AI requests as a user's or a guest's
+- `async record_ai_request() -> None`: called once for every request to Gemini in `llm.py`
+- `async claim_question(caller: Caller) -> None` and `async return_question(caller: Caller) -> None`
+- Settings: `questions_per_user_day`, `questions_per_guest`, `ai_requests_per_day`, `guest_ai_requests_per_day`, `ai_requests_per_minute`, `guest_uploads_per_day`, `documents_per_user`
+
+- [ ] **Step 1: Tests**, replacing those for the old demo limits:
+  - `test_each_ai_request_is_counted_once`: a CSV question with a repair counts 4, a PDF question 1 or 2, and a failover to Groq adds nothing
+  - `test_guest_requests_count_towards_both_limits`, including requests made while the answer is streaming and during background processing
+  - `test_question_is_refused_when_the_ai_limit_is_reached`: 429 with code `ai_quota`, before any AI request
+  - `test_user_daily_limit` and `test_refused_question_is_not_counted`
+  - `test_failed_question_is_given_back`, both before and during streaming
+  - `test_closed_page_does_not_give_the_question_back`
+  - `test_zero_turns_a_limit_off`, for every setting
+  - `test_minute_limit_recovers_after_60_seconds`
+- [ ] **Step 2: Table** `usage_counts(day DATE, key TEXT, count INT, PRIMARY KEY (day, key))`. Keys: `ai`, `ai_guest`, `guest_uploads`, `questions:<owner id>`. Remove the old `usage_daily` table, which holds only demo counters.
+- [ ] **Step 3: Implement**, keeping the single-statement `INSERT ... ON CONFLICT ... WHERE count < limit RETURNING` that is already used. `counting_for` uses a `ContextVar`; set it inside the streaming generator as well, because that can run in another task. A question starts only when the day and minute have room, and may finish slightly over.
+- [ ] **Step 4: Messages:**
+  - `user_questions`: "You have used today's 50 questions. More are available after midnight Pacific time."
+  - `guest_questions`: "Sign up free to keep this chat and ask more."
+  - `ai_quota`: "Weave has reached its AI limit for now. Please try again later."
+  - `documents`: "You have reached the limit of 50 documents. Delete one to add another."
+  - Numbers come from the settings.
+- [ ] **Step 5: Run all backend tests**, then commit `feat: limit AI requests and questions per person`
+
+### Task 2: Safe, one-at-a-time processing
+
+**Files:** Create `backend/app/services/ingest_queue.py`; Modify `backend/app/api/ingest.py`, `ingest_pipeline.py`, `csv_ingest_pipeline.py`, `backend/app/main.py`; Test `backend/tests/test_ingest_queue.py`
+
+**Interfaces:** Produces
+- `class IngestError(ValueError)`: its text is safe to show
+- `@dataclass IngestLimits: max_pages: int | None; max_rows: int | None`, accepted by both pipelines
+- `ingest_queue.submit(job: Callable[[], Awaitable[None]]) -> None`: raises `LimitReached` with code `busy` when 5 are waiting
+- `async fail_interrupted_documents() -> int`, run at startup
+
+- [ ] **Step 1: Tests:** `test_one_file_at_a_time`; `test_sixth_waiting_file_is_refused`, with no document row left behind; `test_a_failed_job_does_not_stop_the_queue`; `test_unexpected_errors_are_hidden`: progress and `documents.error` say "This file could not be processed.", and the log has the details; `test_too_many_pages` and `test_too_many_rows`: refused before any embedding or AI request; `test_document_limit_is_checked_and_inserted_together`; `test_interrupted_documents_are_marked_failed`: the error is "The server restarted. Please upload the file again."
+- [ ] **Step 2: Implement.** For the document limit, take a per-owner advisory lock in the transaction that inserts the document. Messages for guests: "Without an account, a PDF can have up to 50 pages." and "Without an account, a CSV can have up to 5,000 rows."
+- [ ] **Step 3: Run all backend tests**, then commit `feat: process uploads one at a time`
+
+### Task 3: Guests, the sample, and keeping the chat
+
+**Files:** Create `backend/app/core/guests.py`, `backend/app/api/guest.py`, `backend/app/db/load_sample.py`; Modify `backend/app/core/auth.py`, `ownership.py`, `backend/app/api/collections.py`, `ingest.py`, `documents.py`, `backend/app/services/job_manager.py`, `backend/app/db/schema.py`, `backend/app/main.py`; Test `backend/tests/test_guests.py`, `test_sample.py`
+
+**Interfaces:** Produces
+- `Caller(owner_id: str, is_guest: bool = False)`; guests use `guest_<guest id>`
+- `POST /guest` → 201 `{token, questions_left, uploads_left, expires_at}`; `GET /guest` → the same without the token
+- `POST /guest/claim`, with both headers → `{collection_id: str | null}`
+- `get_collection(collection_id, caller, write: bool = False)`, and the same for `get_document`
+- `CollectionResponse` gains `is_sample: bool`
+- `async delete_collection_data(conn, collection_id: UUID)`, shared by the endpoint and the clean-up
+- `async delete_expired_guests() -> int`
+- `job_manager.change_owner(old: str, new: str) -> None`
+
+- [ ] **Step 1: Tests, access:** `test_guest_token_is_stored_only_as_a_hash`; `test_unknown_guest_token_returns_401`; `test_expired_guest_returns_401` with code `guest_expired`; `test_bad_user_token_never_becomes_a_guest`, when both headers are sent; `test_guests_cannot_see_each_other`: 404
+- [ ] **Step 2: Tests, upload:** `test_guest_upload_creates_a_chat_named_after_the_file`; `test_second_guest_upload_is_refused`, also after deleting the first; `test_failed_guest_upload_is_given_back`; `test_guest_file_over_5_mb_returns_413`; `test_guest_cannot_create_a_collection`: 403 with code `sign_up`; `test_daily_guest_upload_limit`
+- [ ] **Step 3: Tests, sample:** `test_everyone_can_read_the_sample`; `test_nobody_can_change_the_sample`: 403 for upload and both deletes; `test_sample_chats_are_separate`; `test_own_sample_messages_can_be_cleared`
+- [ ] **Step 4: Tests, claiming:** `test_claim_moves_collections_messages_and_jobs`, in one transaction; `test_claim_twice_by_the_same_user_is_harmless`; `test_claim_by_another_user_returns_404`; `test_claim_of_an_expired_guest_returns_404`; `test_name_clash_adds_a_number`: "Report (2)"
+- [ ] **Step 5: Tests, clean-up:** `test_expired_guest_data_is_deleted`: CSV tables, role, collection, sample messages, then the guest; `test_claimed_data_is_never_deleted`; `test_one_failure_does_not_stop_the_rest`
+- [ ] **Step 6: Implement.** Tokens come from `secrets.token_urlsafe(32)`. Questions and uploads are claimed with one `UPDATE guests ... WHERE used < limit AND expires_at > NOW() RETURNING`. Claiming and clean-up both lock the guest row first, so that data cannot be deleted while it is being moved. Clean-up runs at startup and hourly, and also removes `usage_counts` older than 30 days. A guest upload sends no `collection_id`.
+- [ ] **Step 7: `python -m app.db.load_sample`** creates the collection "Sample: Northwind Cycles", owned by `sample`, from the two files in `evals/fixtures`. If it exists, the command changes nothing unless `--replace` is given.
+- [ ] **Step 8: Add `POST /guest` to the public routes** in the step 1 route test. `/guest/claim` must need a signed-in user.
+- [ ] **Step 9: Run all backend tests**, then commit `feat: add guest trial`
+
+### Task 4: Remove demo mode
+
+**Files:** Delete `backend/app/core/demo.py`, `backend/tests/test_demo_mode.py`; Create `backend/app/core/body_limit.py`; Modify `backend/app/main.py`, `config.py`, `models/health.py`, `api/health.py`, `.env.example`, `frontend/src/types/index.ts`, `App.tsx`, `Header.tsx`, `ChatPanel.tsx`; Test `backend/tests/test_body_limit.py`
+
+- [ ] **Step 1: Tests:** `test_large_request_returns_413`: over 1 MB for every path except upload, and over `max_upload_mb` plus 1 MB for upload; `test_request_without_a_size_returns_413`; `test_refusal_has_cors_headers`; `test_database_password_is_not_printed_with_settings`, moved from the demo tests
+- [ ] **Step 2: Implement** the limit as ASGI middleware, reusing the code in `demo.py`. Then remove `DEMO_MODE`, `CHAT_DAILY_LIMIT` and `CHAT_MINUTE_LIMIT`. Check: `grep -rni "demo" backend/app frontend/src` finds nothing. The sample keeps the existing suggested questions, renamed `SAMPLE_PROMPTS`.
+- [ ] **Step 3: Run backend and frontend checks**, then commit `refactor: replace demo mode with the guest trial`
+
+### Task 5: The trial in the page
+
+**Files:** Create `frontend/src/lib/guest.ts`, `frontend/src/components/GuestStart.tsx`, `frontend/src/components/SignUpPrompt.tsx`; Modify `frontend/src/AuthGate.tsx`, `App.tsx`, `lib/api.ts`, `hooks/useChat.ts`, `components/Header.tsx`, `IngestionZone.tsx`, `DocumentList.tsx`
+
+- [ ] **Step 1: First view for visitors**, in place of the signed-out page:
+
+  ```
+  Try Weave: no account needed
+  Drop one PDF or CSV (up to 5 MB)
+  Expires after 24 hours, then deleted. Text is sent to our AI providers.
+  No file handy? Use our sample
+  ```
+
+- [ ] **Step 2: Guest token.** Create it only on the first upload or sample click. Keep it in local storage, or in memory when storage is blocked. `apiFetch` sends it only when nobody is signed in.
+- [ ] **Step 3: Show what is left**, such as "2 questions left". New chat, a second upload, and a fourth question open Clerk's sign-up form with "Sign up free to keep this chat and ask more". The existing chat stays readable behind it.
+- [ ] **Step 4: After sign-up or sign-in**, claim before loading the chats, open the claimed chat, then forget the guest token. If claiming fails because of the connection, keep the token and try again on the next visit. On 404, forget it.
+- [ ] **Step 5: Expired trial:** on `guest_expired`, forget the token and show the first view with "Your trial has expired and its file is no longer available."
+- [ ] **Step 6: Documents that are processing:** while any is, reload the list every 5 seconds. Progress then survives a refresh or signing up.
+- [ ] **Step 7: Mark the sample** as "Sample" in the chat list, and hide upload and delete there.
+- [ ] **Step 8: Run** `pnpm lint` and `pnpm build`, then commit `feat: let visitors try Weave without an account`
+
+### Task 6: Check everything on a real database
+
+- [ ] **Step 1: Load the sample** into the local database. It uses 1 AI request.
+- [ ] **Step 2: Parallel requests:** a short script sends 5 questions at once for a guest with 1 left. Expected: one answer and four 429s. Do the same for uploads.
+- [ ] **Step 3: Full visitor path at phone width:** upload, 3 questions, sign up, and find the chat and file in the account. Repeat with the sample, and with sign-up while the file is processing.
+- [ ] **Step 4: Expiry:** set a test guest's `expires_at` to the past and restart. Its chat, CSV table and role must be gone from the database.
+- [ ] **Step 5: Run the evaluation** in local mode with the limits set to 0. Expected: 25/25.
+- [ ] **Step 6: Update the README** and commit `docs: describe the guest trial and limits`
