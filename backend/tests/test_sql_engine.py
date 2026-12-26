@@ -5,7 +5,7 @@ from uuid import UUID
 from app.services import sql_engine
 from app.services.sql_guard import SqlNotAllowed
 
-COLLECTION_ID = "11111111-1111-1111-1111-111111111111"
+COLLECTION_ID = UUID("11111111-1111-1111-1111-111111111111")
 
 
 def registry_row(letter):

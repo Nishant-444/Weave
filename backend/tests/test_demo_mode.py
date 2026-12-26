@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.core.database import db
 from app.main import app
+from tests.helpers import sign_in
 
 ORIGIN = "http://localhost:5173"
 SOME_ID = "00000000-0000-0000-0000-000000000000"
@@ -22,6 +23,7 @@ class DemoModeTests(unittest.TestCase):
     def setUp(self):
         # Without "with", TestClient skips startup, so no database or model is needed
         self.client = TestClient(app, raise_server_exceptions=False)
+        sign_in(self)
 
     def demo_mode(self, enabled):
         patcher = patch.object(get_settings(), "demo_mode", enabled)

@@ -1,12 +1,14 @@
 import json
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 from app.api import chat
 from app.models.chat import ChatMessage, ChatRequest
 from app.services import query_router
+from tests.helpers import OWNER
 
-COLLECTION = "11111111-1111-1111-1111-111111111111"
+COLLECTION = UUID("11111111-1111-1111-1111-111111111111")
 CSV_TABLES = [{
     "table_name": "csv_doc_1",
     "column_definitions": [{"name": "revenue", "data_type": "NUMERIC"}],
@@ -50,9 +52,10 @@ class RouteQueryTests(unittest.IsolatedAsyncioTestCase):
                         AsyncMock(return_value=reply(llm_route, standalone_query=f" {REWRITTEN} ")),
                     ),
                     patch.object(chat, engine, answer),
+                    patch.object(chat, "get_collection", AsyncMock(return_value={"id": COLLECTION})),
                 ):
                     response = await chat.chat_endpoint(
-                        ChatRequest(query="and in 2024?", collection_id=COLLECTION, history=HISTORY)
+                        ChatRequest(query="and in 2024?", collection_id=str(COLLECTION), history=HISTORY), OWNER
                     )
                     events = [event async for event in response.body_iterator]
                 answer.assert_awaited_once_with(REWRITTEN, COLLECTION)

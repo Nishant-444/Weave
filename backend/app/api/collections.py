@@ -1,9 +1,12 @@
 import logging
 from typing import List
-from uuid import UUID
-from fastapi import APIRouter, HTTPException, status
 
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.auth import Caller, current_caller
 from app.core.database import db
+from app.core.ownership import get_collection
 from app.db.sql_roles import drop_role
 from app.models.collection import CollectionCreate, CollectionResponse
 
@@ -11,9 +14,9 @@ logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/collections", tags=["collections"])
 
 
-@router.get("", response_model=List[CollectionResponse], summary="List all collections")
-async def list_collections() -> List[CollectionResponse]:
-    """List all collections with their respective document count."""
+@router.get("", response_model=List[CollectionResponse], summary="List your collections")
+async def list_collections(caller: Caller = Depends(current_caller)) -> List[CollectionResponse]:
+    """List the caller's collections with their respective document count."""
     query = """
     SELECT 
         c.id, 
@@ -23,10 +26,11 @@ async def list_collections() -> List[CollectionResponse]:
         COUNT(d.id)::int AS document_count
     FROM collections c
     LEFT JOIN documents d ON d.collection_id = c.id
+    WHERE c.owner_id = $1
     GROUP BY c.id
     ORDER BY c.created_at ASC;
     """
-    rows = await db.fetch_all(query)
+    rows = await db.fetch_all(query, caller.owner_id)
     return [
         CollectionResponse(
             id=str(row["id"]),
@@ -40,22 +44,20 @@ async def list_collections() -> List[CollectionResponse]:
 
 
 @router.post("", response_model=CollectionResponse, status_code=status.HTTP_201_CREATED, summary="Create a new collection")
-async def create_collection(payload: CollectionCreate) -> CollectionResponse:
-    """Create a new collection for multi-tenant isolation."""
-    # Check if name already exists
-    existing = await db.fetch_one("SELECT id FROM collections WHERE LOWER(name) = LOWER($1);", payload.name)
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Collection '{payload.name}' already exists.",
-        )
-
+async def create_collection(payload: CollectionCreate, caller: Caller = Depends(current_caller)) -> CollectionResponse:
+    """Create a collection that only the caller can use."""
     query = """
-    INSERT INTO collections (name, description)
-    VALUES ($1, $2)
+    INSERT INTO collections (name, description, owner_id)
+    VALUES ($1, $2, $3)
     RETURNING id, name, description, created_at;
     """
-    row = await db.fetch_one(query, payload.name, payload.description)
+    try:
+        row = await db.fetch_one(query, payload.name, payload.description, caller.owner_id)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You already have a chat named '{payload.name}'.",
+        )
     if not row:
         raise HTTPException(status_code=500, detail="Failed to create collection.")
 
@@ -69,52 +71,28 @@ async def create_collection(payload: CollectionCreate) -> CollectionResponse:
 
 
 @router.get("/{collection_id}", response_model=CollectionResponse, summary="Get collection by ID")
-async def get_collection(collection_id: str) -> CollectionResponse:
+async def read_collection(collection_id: str, caller: Caller = Depends(current_caller)) -> CollectionResponse:
     """Get details of a specific collection."""
-    try:
-        col_uuid = UUID(collection_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid collection UUID format.")
-
-    query = """
-    SELECT 
-        c.id, 
-        c.name, 
-        c.description, 
-        c.created_at,
-        COUNT(d.id)::int AS document_count
-    FROM collections c
-    LEFT JOIN documents d ON d.collection_id = c.id
-    WHERE c.id = $1
-    GROUP BY c.id;
-    """
-    row = await db.fetch_one(query, col_uuid)
-    if not row:
-        raise HTTPException(status_code=404, detail="Collection not found.")
+    row = await get_collection(collection_id, caller)
+    document_count = await db.fetch_val("SELECT COUNT(*) FROM documents WHERE collection_id = $1;", row["id"])
 
     return CollectionResponse(
         id=str(row["id"]),
         name=row["name"],
         description=row.get("description"),
         created_at=row["created_at"],
-        document_count=row["document_count"],
+        document_count=document_count,
     )
 
 
 @router.delete("/{collection_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a collection and its data")
-async def delete_collection(collection_id: str) -> None:
+async def delete_collection(collection_id: str, caller: Caller = Depends(current_caller)) -> None:
     """Delete a collection with its documents, chunks, insights and CSV tables."""
-    try:
-        col_uuid = UUID(collection_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid collection UUID format.")
+    col_uuid = (await get_collection(collection_id, caller))["id"]
 
     async with db.transaction() as conn:
-        collection = await conn.fetchrow("SELECT name FROM collections WHERE id = $1 FOR UPDATE;", col_uuid)
-        if not collection:
-            raise HTTPException(status_code=404, detail="Collection not found.")
-        if collection["name"] == "Default":
-            raise HTTPException(status_code=400, detail="The Default collection cannot be deleted.")
+        # A CSV being registered at the same moment waits for this, or this waits for it
+        await conn.execute("SELECT 1 FROM collections WHERE id = $1 FOR UPDATE;", col_uuid)
 
         # Each CSV has its own table, which the cascade below does not reach
         tables = await conn.fetch("SELECT table_name FROM csv_tables WHERE collection_id = $1;", col_uuid)

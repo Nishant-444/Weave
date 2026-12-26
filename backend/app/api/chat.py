@@ -1,9 +1,11 @@
 import json
 import logging
 from typing import AsyncGenerator
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
+from app.core.auth import Caller, current_caller
+from app.core.ownership import get_collection
 from app.core.usage import UsageLimitReached, claim_chat_request
 from app.models.chat import ChatRequest, RoutingDecision
 from app.services.citations import cited_only
@@ -18,7 +20,7 @@ FAILURE_MESSAGE = "Something went wrong while answering. Please try again."
 
 
 @router.post("/chat", summary="Stream chat response with deterministic citations (SSE)")
-async def chat_endpoint(payload: ChatRequest):
+async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_caller)):
     """
     POST /chat (PRD Sections 3.2, 3.3, 4, 5):
     1. Query Router determines 'semantic' vs 'sql' path, and rewrites a follow-up into a full question.
@@ -26,7 +28,6 @@ async def chat_endpoint(payload: ChatRequest):
     3. 'sql' path translates question to SQL against typed PostgreSQL tables + computes exact aggregations.
     4. Streams tokens, routing events, and final deterministic citation metadata via SSE.
     """
-    collection_id = payload.collection_id or "Default"
     query = payload.query.strip()
     if not query:
         raise HTTPException(
@@ -35,9 +36,13 @@ async def chat_endpoint(payload: ChatRequest):
         )
 
     try:
+        # Before counting, so that a wrong ID uses nothing
+        collection_id = (await get_collection(payload.collection_id, caller))["id"]
         await claim_chat_request()
         # 1. Routing classification
         routing_decision: RoutingDecision = await route_query(query, collection_id, payload.history)
+    except HTTPException:
+        raise
     except UsageLimitReached as e:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=e.message)
     except Exception as e:

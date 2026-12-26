@@ -1,10 +1,11 @@
 import json
 import logging
-from typing import List, Optional
-from uuid import UUID
-from fastapi import APIRouter, HTTPException, Query, status
+from typing import List
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.auth import Caller, current_caller
 from app.core.database import db
+from app.core.ownership import get_collection, get_document
 from app.models.document import (
     DocumentFullTextResponse,
     DocumentPageResponse,
@@ -22,19 +23,12 @@ router = APIRouter(tags=["documents"])
 
 @router.get("/documents", response_model=List[DocumentResponse], summary="List uploaded documents")
 async def list_documents(
-    collection_id: Optional[str] = Query(None, description="Filter documents by collection UUID"),
+    collection_id: str = Query(..., description="Collection UUID"),
+    caller: Caller = Depends(current_caller),
 ) -> List[DocumentResponse]:
-    """List documents with their upload status and chunk count."""
-    params = []
-    where_clause = ""
-    if collection_id:
-        try:
-            params.append(UUID(collection_id))
-            where_clause = "WHERE d.collection_id = $1"
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid collection UUID format.")
-
-    query = f"""
+    """List a collection's documents with their upload status and chunk count."""
+    collection = await get_collection(collection_id, caller)
+    query = """
     SELECT 
         d.id,
         d.collection_id,
@@ -48,11 +42,11 @@ async def list_documents(
         COUNT(c.id)::int AS chunk_count
     FROM documents d
     LEFT JOIN chunks c ON c.document_id = d.id
-    {where_clause}
+    WHERE d.collection_id = $1
     GROUP BY d.id
     ORDER BY d.uploaded_at DESC;
     """
-    rows = await db.fetch_all(query, *params)
+    rows = await db.fetch_all(query, collection["id"])
     return [
         DocumentResponse(
             id=str(r["id"]),
@@ -71,27 +65,19 @@ async def list_documents(
 
 
 @router.get("/document/{document_id}/text", response_model=DocumentFullTextResponse, summary="Get full extracted text by page (PDF)")
-async def get_document_full_text(document_id: str) -> DocumentFullTextResponse:
+async def get_document_full_text(document_id: str, caller: Caller = Depends(current_caller)) -> DocumentFullTextResponse:
     """
     Section 3.5 Full-Text Rendering:
     Returns the complete page-by-page extracted text of an ingested PDF.
     """
-    try:
-        doc_uuid = UUID(document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document UUID format.")
-
-    doc = await db.fetch_one("SELECT id, filename, total_pages FROM documents WHERE id = $1;", doc_uuid)
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found.")
-
+    doc = await get_document(document_id, caller)
     pages_query = """
     SELECT page_num, text
     FROM document_pages
     WHERE document_id = $1
     ORDER BY page_num ASC;
     """
-    page_rows = await db.fetch_all(pages_query, doc_uuid)
+    page_rows = await db.fetch_all(pages_query, doc["id"])
 
     return DocumentFullTextResponse(
         document_id=str(doc["id"]),
@@ -105,19 +91,15 @@ async def get_document_full_text(document_id: str) -> DocumentFullTextResponse:
 
 
 @router.get("/document/{document_id}/csv-schema", response_model=CSVSchemaResponse, summary="Get CSV table schema definition")
-async def get_csv_schema(document_id: str) -> CSVSchemaResponse:
+async def get_csv_schema(document_id: str, caller: Caller = Depends(current_caller)) -> CSVSchemaResponse:
     """
     Returns the dynamic PostgreSQL table name and inferred column definitions for a CSV document.
     Used by the query engine (PR #4) to generate exact SQL aggregations.
     """
-    try:
-        doc_uuid = UUID(document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document UUID format.")
-
+    doc = await get_document(document_id, caller)
     row = await db.fetch_one(
         "SELECT document_id, collection_id, table_name, row_count, column_definitions, created_at FROM csv_tables WHERE document_id = $1;",
-        doc_uuid,
+        doc["id"],
     )
     if not row:
         raise HTTPException(status_code=404, detail="CSV table schema not found for this document.")
@@ -141,16 +123,13 @@ async def get_csv_schema(document_id: str) -> CSVSchemaResponse:
 async def get_csv_preview(
     document_id: str,
     limit: int = Query(default=20, ge=1, le=100, description="Max rows to return for preview"),
+    caller: Caller = Depends(current_caller),
 ) -> CSVPreviewResponse:
     """Preview the raw typed data rows stored in the dynamic PostgreSQL table."""
-    try:
-        doc_uuid = UUID(document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document UUID format.")
-
+    doc = await get_document(document_id, caller)
     table_row = await db.fetch_one(
         "SELECT table_name, row_count, column_definitions FROM csv_tables WHERE document_id = $1;",
-        doc_uuid,
+        doc["id"],
     )
     if not table_row:
         raise HTTPException(status_code=404, detail="CSV table not found for this document.")
@@ -173,7 +152,7 @@ async def get_csv_preview(
     rows = await db.fetch_all(preview_query, limit)
 
     return CSVPreviewResponse(
-        document_id=str(doc_uuid),
+        document_id=str(doc["id"]),
         table_name=table_name,
         total_rows=table_row["row_count"],
         columns=col_names,
@@ -182,22 +161,15 @@ async def get_csv_preview(
 
 
 @router.delete("/document/{document_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete document")
-async def delete_document(document_id: str):
+async def delete_document(document_id: str, caller: Caller = Depends(current_caller)) -> None:
     """Delete a document, cascade deleting pages/chunks and dropping any dynamic CSV table."""
-    try:
-        doc_uuid = UUID(document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document UUID format.")
+    doc = await get_document(document_id, caller)
 
-    # Check if there's a dynamic CSV table to drop
-    csv_row = await db.fetch_one("SELECT table_name FROM csv_tables WHERE document_id = $1;", doc_uuid)
-    if csv_row:
-        table_name = csv_row["table_name"]
-        try:
-            await db.execute(f'DROP TABLE IF EXISTS "{table_name}";')
-        except Exception as e:
-            logger.warning(f"Error dropping CSV table {table_name}: {e}")
-
-    deleted = await db.execute("DELETE FROM documents WHERE id = $1;", doc_uuid)
-    if deleted == "DELETE 0":
-        raise HTTPException(status_code=404, detail="Document not found.")
+    async with db.transaction() as conn:
+        # A CSV being registered at the same moment waits for this, or this waits for it
+        await conn.execute("SELECT 1 FROM collections WHERE id = $1 FOR NO KEY UPDATE;", doc["collection_id"])
+        # A CSV has its own table, which the cascade below does not reach
+        table_name = await conn.fetchval("SELECT table_name FROM csv_tables WHERE document_id = $1;", doc["id"])
+        if table_name:
+            await conn.execute(f'DROP TABLE IF EXISTS "{table_name}";')
+        await conn.execute("DELETE FROM documents WHERE id = $1;", doc["id"])

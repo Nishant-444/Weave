@@ -65,7 +65,7 @@ Using the available SQL database tables, determine if {subject} requires:
 
 async def route_query(
     query: str,
-    collection_id: str,
+    collection_id: UUID,
     history: Optional[List[ChatMessage]] = None,
 ) -> RoutingDecision:
     """
@@ -73,19 +73,10 @@ async def route_query(
     - 'semantic': Vector similarity search over PDF text chunks and CSV rows.
     - 'sql': LLM-generated SQL query executed on dynamic PostgreSQL CSV tables for exact aggregations.
     """
-    try:
-        col_uuid = UUID(collection_id)
-    except ValueError:
-        col_row = await db.fetch_one("SELECT id FROM collections WHERE LOWER(name) = LOWER($1);", collection_id)
-        col_uuid = col_row["id"] if col_row else None
-
-    if not col_uuid:
-        return RoutingDecision(route="semantic", reason="Collection not found; default to semantic search.", standalone_query=query)
-
     # 1. Fetch available CSV tables in this collection
     csv_table_rows = await db.fetch_all(
         "SELECT table_name, column_definitions FROM csv_tables WHERE collection_id = $1;",
-        col_uuid,
+        collection_id,
     )
 
     history = history or []

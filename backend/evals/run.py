@@ -42,7 +42,7 @@ def upload(client: httpx.Client, collection_id: str, path: Path) -> None:
     response = client.post("/upload", data={"collection_id": collection_id}, files={"file": (path.name, path.read_bytes())})
     response.raise_for_status()
     job = response.json()
-    # Weave falls back to the Default collection when it cannot find the requested one
+    # Answers from another collection would make the score meaningless
     if job["collection_id"] != collection_id:
         raise IncompleteRun(f"{path.name} was uploaded to collection {job['collection_id']} by mistake")
 
