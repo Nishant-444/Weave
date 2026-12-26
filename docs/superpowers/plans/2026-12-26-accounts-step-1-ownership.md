@@ -36,7 +36,8 @@
 - **Listing routes:** FastAPI 0.141 no longer shows included routes in `app.routes`, so the route test uses `fastapi.routing.iter_route_contexts`. A second test fails when a new endpoint is missing from the 401 and 404 checks.
 - **Uploads are checked before they are read** (`CallerFirstRoute` in `auth.py`). FastAPI reads the whole body first, so an upload that took over 60 seconds was refused, and its retry too. `nginx.conf` also passes uploads on without collecting them first.
 - **Deleting while a CSV is processed:** registering a CSV, deleting a document and deleting a collection all lock the collection first. A CSV table is dropped after any failure before it is registered, not only a foreign key error.
-- **The database role is weaker than the spec says.** Tested on the real database: SQL that calls `set_config('role', 'none', true)` leaves the role, and can then read everything through `query_to_xml`. The SQL check refuses both functions, so this is not open today, and a test keeps it so. Step 4 closes it properly.
+- **The database role is weaker than the spec says.** Tested on the real database: SQL that calls `set_config('role', 'none', true)` leaves the role, and can then read everything through `query_to_xml`. So the SQL check must hold on its own until step 4 closes this properly.
+- **The SQL check had a hole**, found by the independent review. sqlglot writes the checked SQL again, and a name written as a string (`AS $$a, set_config(...)$$`) came back as live SQL. The guard now refuses such names and `OPERATOR(...)`, and checks the exact text that will run a second time.
 - **PostgreSQL 16 or later is required**, because `GRANT ... WITH SET` is always used.
 - **`azp`:** a token that names a site is refused when `CLERK_AUTHORIZED_PARTIES` is empty.
 - **The page** also shows a message when Clerk does not load, and the "did not respond" notice when the chat list cannot be loaded. `DocumentList.tsx` changed too, for the word "chat".
