@@ -12,7 +12,7 @@ interface HeaderProps {
   onClearChat: () => void;
   canClearChat: boolean;
   canEdit: boolean;
-  account?: React.ReactNode; // the account menu, when someone is signed in
+  account?: React.ReactNode; // the account menu, or the sign-in buttons
 }
 
 
@@ -60,11 +60,25 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className="min-w-0 max-w-40 truncate bg-transparent font-medium text-foreground outline-none cursor-pointer hover:underline"
               >
-                {collections.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-popover text-popover-foreground">
-                    {c.name}
+                {!activeCollection && (
+                  <option value="" disabled>
+                    Choose a chat
                   </option>
-                ))}
+                )}
+                {[
+                  { label: "Your chats", items: collections.filter((c) => !c.is_sample) },
+                  { label: "Sample", items: collections.filter((c) => c.is_sample) },
+                ].map(({ label, items }) =>
+                  items.length === 0 ? null : (
+                    <optgroup key={label} label={label} className="bg-popover text-popover-foreground">
+                      {items.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                )}
               </select>
             </div>
           )}

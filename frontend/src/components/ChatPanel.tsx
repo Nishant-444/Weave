@@ -68,6 +68,9 @@ interface ChatPanelProps {
   collectionName: string;
   isReady: boolean; // the server is awake and a chat is open
   isSample: boolean;
+  isWaitingForFile: boolean; // there is nothing to ask about yet
+  questionsLeft: number | null; // null when it is not limited
+  onBlocked?: () => void; // when set, no more questions can be asked, and this explains why
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -81,6 +84,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   collectionName,
   isReady,
   isSample,
+  isWaitingForFile,
+  questionsLeft,
+  onBlocked,
 }) => {
   const [inputQuery, setInputQuery] = useState("");
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -100,7 +106,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputQuery.trim() || isStreaming || !isReady) return;
+    if (!inputQuery.trim() || isStreaming || !isReady || isWaitingForFile) return;
+    if (onBlocked) {
+      onBlocked(); // the question stays in the box
+      return;
+    }
     const query = inputQuery.trim();
     setInputQuery("");
     await onSendMessage(query);
@@ -404,6 +414,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       {/* Input Bar */}
       <div className="p-3 border-t border-border bg-card/60">
+        {(isWaitingForFile || questionsLeft !== null) && (
+          <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
+            {isWaitingForFile
+              ? "Your file is being processed. You can ask about it as soon as it is ready."
+              : `${questionsLeft} ${questionsLeft === 1 ? "question" : "questions"} left`}
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="flex gap-2 items-end">
           <div className="relative flex-1">
             <Textarea
@@ -420,7 +437,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <Button
             type="submit"
             size="icon"
-            disabled={!inputQuery.trim() || isStreaming || !isReady}
+            aria-label="Send"
+            disabled={!inputQuery.trim() || isStreaming || !isReady || isWaitingForFile}
             className="h-11 w-11 shrink-0 rounded-lg shadow-xs"
           >
             <Send className="h-4 w-4" />

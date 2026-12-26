@@ -1,5 +1,5 @@
 import React from "react";
-import { FileText, Table, Trash2, Eye, HardDrive } from "lucide-react";
+import { FileText, Table, Trash2, Eye, HardDrive, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +67,16 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                   <p className="text-xs font-medium text-foreground truncate max-w-[180px]" title={doc.filename}>
                     {doc.filename}
                   </p>
+                  {doc.status === "processing" ? (
+                    <p role="status" className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Processing...
+                    </p>
+                  ) : doc.status === "failed" ? (
+                    <p className="mt-0.5 text-[11px] text-destructive">
+                      {doc.error || "This file could not be processed."}
+                    </p>
+                  ) : (
                   <div className="flex items-center gap-2 mt-0.5 text-[11px] text-muted-foreground">
                     <span>
                       {doc.type === "pdf" ? `${doc.total_pages} pages` : `${doc.total_pages} rows`}
@@ -76,6 +86,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                     <span>•</span>
                     <span>{formatFileSize(doc.file_size)}</span>
                   </div>
+                  )}
                 </div>
               </div>
 

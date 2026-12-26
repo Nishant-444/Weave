@@ -1,4 +1,4 @@
-import { ReactNode, useLayoutEffect } from "react";
+import { ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import {
   ClerkFailed,
   ClerkLoading,
@@ -12,11 +12,12 @@ import {
 import { Layers, Loader2 } from "lucide-react";
 import { App } from "@/App";
 import { Button } from "@/components/ui/button";
-import { setTokenGetter } from "@/lib/api";
+import { setGuestExpiredHandler, setTokenGetter } from "@/lib/api";
+import { Claim, claimGuest, guestToken } from "@/lib/guest";
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
-/** Shows the app only to someone who may use it. */
+/** Shows the app to someone with an account, and the trial to everyone else. */
 export function AuthGate() {
   if (PUBLISHABLE_KEY) {
     return (
@@ -34,14 +35,7 @@ export function AuthGate() {
           </Welcome>
         </ClerkFailed>
         <Show when="signed-out">
-          <Welcome>
-            <SignInButton mode="modal">
-              <Button>Sign in</Button>
-            </SignInButton>
-            <SignUpButton mode="modal">
-              <Button variant="outline">Sign up</Button>
-            </SignUpButton>
-          </Welcome>
+          <VisitorApp />
         </Show>
         <Show when="signed-in">
           <SignedInApp />
@@ -62,8 +56,42 @@ export function AuthGate() {
   return <App />;
 }
 
+function VisitorApp() {
+  const [expiredTrials, setExpiredTrials] = useState(0);
+
+  useLayoutEffect(() => {
+    setGuestExpiredHandler(() => setExpiredTrials((count) => count + 1));
+    return () => setGuestExpiredHandler(null);
+  }, []);
+
+  // The key starts a clean page after a trial has expired, with nothing of it on screen
+  return (
+    <App
+      key={expiredTrials}
+      isVisitor
+      notice={expiredTrials > 0 ? "Your trial has expired and its file is no longer available." : null}
+      account={
+        <div className="flex items-center gap-2">
+          <SignInButton mode="modal">
+            <Button size="sm" variant="ghost" className="h-8 px-2 text-xs">
+              Sign in
+            </Button>
+          </SignInButton>
+          <SignUpButton mode="modal">
+            <Button size="sm" className="h-8 text-xs">
+              Sign up
+            </Button>
+          </SignUpButton>
+        </div>
+      }
+    />
+  );
+}
+
 function SignedInApp() {
   const { userId, getToken } = useAuth();
+  // Undefined while the visitor's trial is being moved to this account, which must finish before the chats load
+  const [claim, setClaim] = useState<Claim | null | undefined>(() => (guestToken() ? undefined : null));
 
   // A layout effect, so that it is set before the app's first request
   useLayoutEffect(() => {
@@ -71,8 +99,19 @@ function SignedInApp() {
     return () => setTokenGetter(null);
   }, [getToken]);
 
+  useEffect(() => {
+    if (claim === undefined) claimGuest().then(setClaim);
+  }, [claim]);
+
+  if (claim === undefined) {
+    return (
+      <Welcome>
+        <Loader2 aria-label="Loading" className="h-5 w-5 animate-spin text-muted-foreground" />
+      </Welcome>
+    );
+  }
   // The key starts a clean page for a different user, with nothing of the previous one
-  return <App key={userId} account={<UserButton />} />;
+  return <App key={userId} account={<UserButton />} claim={claim} />;
 }
 
 function Welcome({ children }: { children: ReactNode }) {

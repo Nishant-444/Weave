@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChatMessage, Citation, SavedMessage } from "@/types";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, errorFrom } from "@/lib/api";
 import { readEvents } from "@/lib/sse";
 
 interface Chat {
@@ -23,8 +23,11 @@ const fromSaved = (saved: SavedMessage): ChatMessage => ({
   timestamp: saved.created_at,
 });
 
-/** The saved chat of one collection. Changing the collection, or closing the page, stops its running requests. */
-export function useChat(collectionId: string | undefined) {
+/**
+ * The saved chat of one collection. Changing the collection, or closing the page, stops its running requests.
+ * onRefused gets the code and message when the server refuses a question.
+ */
+export function useChat(collectionId: string | undefined, onRefused: (code: string, message: string) => void) {
   const [chat, setChat] = useState<Chat | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const session = useRef(new AbortController()); // one for each time a chat is opened
@@ -87,11 +90,7 @@ export function useChat(collectionId: string | undefined) {
         signal,
       });
 
-      if (!response.ok) {
-        // The server explains limits (429) and failures (500) in "detail". Validation errors send a list instead.
-        const body = await response.json().catch(() => null);
-        throw new Error(typeof body?.detail === "string" ? body.detail : "Chat request failed");
-      }
+      if (!response.ok) throw await errorFrom(response, "Chat request failed");
 
       for await (const { event, data } of readEvents(response)) {
         let parsed;
@@ -133,6 +132,7 @@ export function useChat(collectionId: string | undefined) {
         isStreaming: false,
         isError: true,
       }));
+      if (err.code) onRefused(err.code, err.message);
     }
   };
 
