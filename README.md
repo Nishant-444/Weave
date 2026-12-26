@@ -192,7 +192,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 
 1. **`collections`**: One chat with its documents. Everything below gets its owner through it.
    - `id` (UUID, Primary Key)
-   - `owner_id` (TEXT: the Clerk user ID; a collection without an owner is seen by nobody)
+   - `owner_id` (TEXT: the Clerk user ID, `guest_<id>` for a visitor's trial, or `sample` for the sample chat that everyone can read; a collection without an owner is seen by nobody)
    - `name` (TEXT, unique per owner, ignoring capitals)
    - `description` (TEXT)
    - `created_at` (TIMESTAMPTZ)
@@ -235,6 +235,13 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `route`, `route_reason`, `searched_for` (TEXT, answers only; `searched_for` only when the question was rewritten)
    - `citations` (JSONB: the cited sources with their snippets, which stay readable after a document is deleted)
    - `created_at` (TIMESTAMPTZ)
+8. **`guests`**: Trials without an account.
+   - `id` (UUID, Primary Key)
+   - `token_hash` (TEXT: SHA-256; the token itself is only in the visitor's browser)
+   - `questions_used`, `uploads_used` (INT)
+   - `created_at`, `expires_at` (TIMESTAMPTZ)
+   - `claimed_by` (TEXT: the user who signed up and got the trial's data)
+9. **`usage_counts`**: Daily and per-minute counts behind the [limits](#guest-trial-and-limits).
 
 ---
 
@@ -242,7 +249,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 
 **Base URL:** `/` or `/api`
 
-Every endpoint except `/` and `/health` needs `Authorization: Bearer <Clerk session token>`, or [local mode](#sign-in). Without a valid token the answer is 401. Someone else's ID gives 404, the same as an ID that does not exist.
+Every endpoint except `/`, `/health` and `POST /guest` needs `Authorization: Bearer <Clerk session token>`, `X-Guest-Token: <guest token>`, or [local mode](#sign-in). Without a valid token the answer is 401. Someone else's ID gives 404, the same as an ID that does not exist. A reached limit gives 429, and most refusals that the page reacts to carry a `code` next to `detail`.
 
 ### Endpoint Categories
 
@@ -269,14 +276,21 @@ DELETE /document/{id}         - Cascade delete document, chunks, and drop dynami
 #### 3. Interactive RAG Query & Streaming
 ```http
 POST   /chat                  - SSE streaming endpoint with routing, token stream, citations, and completion events
-                                (question up to 1000 characters; 429 at the demo limit)
+                                (question up to 1000 characters; 429 at a limit)
 GET    /collections/{id}/messages - Your saved chat, oldest first
 DELETE /collections/{id}/messages - Clear your saved chat and keep the documents
 ```
 
-#### 4. Health & System Status
+#### 4. Guest Trial
 ```http
-GET    /health                - System health check (database connection, embedding model readiness, and demo mode)
+POST   /guest                 - Start a trial; returns its token once
+GET    /guest                 - Questions and uploads left, and when the trial expires
+POST   /guest/claim           - Move a trial's chat to your account (needs both tokens)
+```
+
+#### 5. Health & System Status
+```http
+GET    /health                - System health check (database connection and embedding model readiness)
 GET    /                      - Root service identification endpoint
 ```
 
@@ -333,9 +347,10 @@ GET    /                      - Root service identification endpoint
    - Collections and documents are loaded through two shared functions that require the caller to be the owner. A test lists every route of the app and fails if one does not check the caller.
 5. **Environment & Secret Protection:**
    - API keys and database URLs are loaded strictly via Pydantic `BaseSettings` (`SecretStr`) and excluded from logs and version control.
-6. **Read-Only Demo Mode (`DEMO_MODE=true`):**
-   - Every request except reading and `POST /chat` returns 403, so new endpoints are blocked by default.
-   - Questions are limited per minute and per day for all visitors together, because visitor addresses can be faked.
+6. **Guest Trial and Limits (`guests.py`, `usage.py`):**
+   - A guest reaches only their own chat and the sample. Their token is random, stored only as a hash, and stops working after 24 hours.
+   - Limits are counted in the database in one step, so requests sent at the same time cannot pass them.
+   - Guests are also limited all together, because anyone can start a new trial, and visitor addresses can be faked.
 7. **Safe Error Messages:**
    - When an answer fails, the visitor sees a general message, and the details go to the server log.
 
@@ -394,6 +409,29 @@ Weave uses [Clerk](https://clerk.com) for accounts. Create an application there 
 cd backend
 uv run python -m app.db.assign_owner user_your_id_here
 ```
+
+### Guest trial and limits
+
+A visitor can try Weave without an account: one file (up to 5 MB, 50 pages or 5,000 rows) and 3 questions, or the sample chat. After 24 hours the trial expires, and the server deletes its data within about an hour, or when it next starts. Signing up moves the chat and its file into the new account.
+
+Load the sample chat once for each database, after the server has started there once. It uses 1 AI request:
+
+```bash
+cd backend
+uv run python -m app.db.load_sample   # --replace loads it again
+```
+
+These settings in `backend/.env` limit use. `0` turns a limit off. Days follow Pacific time, when Gemini's daily quota resets.
+
+| Setting | Default | Limits |
+|---|---|---|
+| `QUESTIONS_PER_USER_DAY` | 50 | Questions per account and day |
+| `QUESTIONS_PER_GUEST` | 3 | Questions per trial |
+| `AI_REQUESTS_PER_DAY` | 450 | Gemini requests per day, for everyone together. A question uses 1 to 4 and a PDF upload 1 |
+| `AI_REQUESTS_PER_MINUTE` | 12 | The same, per minute |
+| `GUEST_AI_REQUESTS_PER_DAY` | 200 | The part of the daily requests that guests can use |
+| `GUEST_UPLOADS_PER_DAY` | 20 | Uploads per day by all guests together |
+| `DOCUMENTS_PER_USER` | 50 | Documents per account |
 
 ---
 
@@ -613,19 +651,9 @@ Weave answered **25 of 25** test questions correctly on 2026-12-24, using `gemin
 
 ---
 
-## Public Demo
+## Going Live
 
-> **Do not follow this yet.** The read-only demo is being replaced by accounts and a guest trial, and these steps will be rewritten before launch. See [the design](./docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md).
-
-A free, read-only copy: Vercel hosts the frontend, Render the backend, and a separate Neon database the documents. Everything in that database is public.
-
-1. **Database:** Create a new Neon project, only for the demo. Singapore is closest to the region in `render.yaml`.
-2. **Documents:** On your computer, set `DATABASE_URL` to the demo database and start Weave with demo mode off. Upload `backend/evals/fixtures/northwind_report.pdf` and `northwind_sales.csv` to the **Default** collection, which visitors see first. The suggested questions are about these two files. Then change `DATABASE_URL` back.
-3. **Backend:** In Render, choose **New > Blueprint** and select this repository. Enter `DATABASE_URL`, `GEMINI_API_KEY`, `GROQ_API_KEY` and `CORS_ORIGINS` (use `http://localhost:5173` for now). Use separate API keys from your local ones, and check your daily Gemini limit in Google AI Studio: 100 questions can use 400 requests.
-4. **Frontend:** In Vercel, import this repository with root directory `frontend`, and set `VITE_API_URL` to the Render address.
-5. **Connect them:** In Render, set `CORS_ORIGINS` to the Vercel address.
-
-The server sleeps after 15 idle minutes and takes about a minute to wake. The page says so while it waits.
+Not ready yet: `render.yaml` still describes the old read-only demo, and the steps are in [the launch plan](./docs/superpowers/plans/2026-12-26-accounts-step-4-launch.md).
 
 ---
 
@@ -687,14 +715,14 @@ Weave/
 ## Known Limitations & Roadmap
 
 ### Current Constraints
-1. **Single-Node Ingestion:** Ingestion runs asynchronously in FastAPI background tasks; large multi-GB batches would benefit from a dedicated Celery/Redis queue.
+1. **Single-Node Ingestion:** Files are processed one at a time inside the server. If it restarts, unfinished files are marked as failed and must be uploaded again. Run only one server process.
 2. **Single-Table SQL Queries:** Text-to-SQL currently operates across tables in the same collection; cross-document SQL joins are planned.
 3. **Local Embedding CPU Bounds:** Embeddings run locally on CPU; cold starts take ~2-3 seconds for model loading.
 
 ### Planned Enhancements (v2.0)
 - Cross-encoder re-ranking (`FlashRank` / `bge-reranker-small`) for refined top-k precision.
 - Celery + Redis distributed worker task queue for massive multi-document bulk ingestion.
-- A guest trial and usage limits per person.
+- A public site, after the [launch plan](./docs/superpowers/plans/2026-12-26-accounts-step-4-launch.md).
 
 ---
 
