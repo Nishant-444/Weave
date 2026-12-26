@@ -17,6 +17,7 @@ class DeleteCollectionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(collections.db, "transaction", transaction),
         ):
             await collections.delete_collection(collection_id=COLLECTION_ID, caller=OWNER)
+        self.table_query = conn.fetch.call_args.args[0]
         return [call.args for call in conn.execute.call_args_list]
 
     async def test_deleting_a_collection_drops_its_role(self):
@@ -29,6 +30,12 @@ class DeleteCollectionTests(unittest.IsolatedAsyncioTestCase):
             ('DROP ROLE IF EXISTS "weave_c_11111111111111111111111111111111";',),
             ("DELETE FROM collections WHERE id = $1;", UUID(COLLECTION_ID)),
         ])
+
+    async def test_tables_that_were_never_registered_are_dropped_too(self):
+        """A restart while a CSV is loading leaves its table out of csv_tables."""
+        await self.delete("Sales")
+        self.assertIn("FROM csv_tables WHERE collection_id = $1", self.table_query)
+        self.assertIn("UNION SELECT 'csv_doc_' || replace(id::text, '-', '') FROM documents", self.table_query)
 
     async def test_any_owned_collection_can_be_deleted(self):
         statements = await self.delete("Default")

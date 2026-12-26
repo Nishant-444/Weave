@@ -36,15 +36,20 @@ async def drop_role(conn, collection_id: UUID) -> None:
     await conn.execute(f'DROP ROLE IF EXISTS "{role_name(collection_id)}";')
 
 
+# The CSV tables that their collection's role cannot read, or whose role does not exist
+TABLES_WITHOUT_ACCESS_SQL = """
+SELECT c.collection_id, c.table_name
+FROM csv_tables c
+LEFT JOIN pg_roles r ON r.rolname = 'weave_c_' || replace(c.collection_id::text, '-', '')
+WHERE to_regclass(quote_ident(c.table_name)) IS NOT NULL
+  AND (r.oid IS NULL OR NOT has_table_privilege(r.oid, to_regclass(quote_ident(c.table_name))::oid, 'SELECT'));
+"""
+
+
 async def ensure_roles() -> None:
-    """Create the missing roles of collections whose CSVs are older than these roles."""
+    """Give access to CSV tables that are older than these roles, or whose earlier attempt failed."""
     try:
-        rows = await db.fetch_all("""
-            SELECT collection_id, table_name FROM csv_tables
-            WHERE NOT EXISTS (
-                SELECT 1 FROM pg_roles WHERE rolname = 'weave_c_' || replace(collection_id::text, '-', '')
-            );
-        """)
+        rows = await db.fetch_all(TABLES_WITHOUT_ACCESS_SQL)
     except Exception as e:
         logger.error(f"Could not check the database roles for CSV questions: {e}")
         return

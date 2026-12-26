@@ -94,8 +94,14 @@ async def delete_collection(collection_id: str, caller: Caller = Depends(current
         # A CSV being registered at the same moment waits for this, or this waits for it
         await conn.execute("SELECT 1 FROM collections WHERE id = $1 FOR UPDATE;", col_uuid)
 
-        # Each CSV has its own table, which the cascade below does not reach
-        tables = await conn.fetch("SELECT table_name FROM csv_tables WHERE collection_id = $1;", col_uuid)
+        # Each CSV has its own table, which the cascade below does not reach.
+        # If the server stopped while loading a CSV, its table is not in csv_tables.
+        tables = await conn.fetch(
+            "SELECT table_name FROM csv_tables WHERE collection_id = $1 "
+            "UNION SELECT 'csv_doc_' || replace(id::text, '-', '') FROM documents "
+            "WHERE collection_id = $1 AND type = 'csv';",
+            col_uuid,
+        )
         for table in tables:
             await conn.execute(f'DROP TABLE IF EXISTS "{table["table_name"]}";')
 

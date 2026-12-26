@@ -145,11 +145,19 @@ class SettingsTests(unittest.TestCase):
     def test_startup_warns_when_nobody_can_sign_in(self):
         with patch.object(auth, "get_settings", return_value=settings()):
             with self.assertLogs("uvicorn.error", level="WARNING"):
-                auth.warn_if_nobody_can_sign_in()
+                auth.warn_about_sign_in()
         for values in (CLERK, {"local_user_id": "user_local"}):
             with patch.object(auth, "get_settings", return_value=settings(**values)):
                 with self.assertNoLogs("uvicorn.error", level="WARNING"):
-                    auth.warn_if_nobody_can_sign_in()
+                    auth.warn_about_sign_in()
+
+
+    def test_startup_warns_when_local_mode_replaces_clerk(self):
+        """Everyone who signs in would share one owner's data."""
+        with patch.object(auth, "get_settings", return_value=settings(**CLERK, local_user_id="user_local")):
+            with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+                auth.warn_about_sign_in()
+        self.assertIn("LOCAL_USER_ID", logs.output[0])
 
 
 if __name__ == "__main__":
