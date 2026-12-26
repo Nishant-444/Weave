@@ -30,11 +30,11 @@ Weave's promise is answers you can check: totals computed by the database and ci
 
 ## Roadmap
 
-Each part has its own plan in `docs/superpowers/plans/`.
+Only unfinished parts have a plan in `docs/superpowers/plans/`. Finished plans are in the Git history.
 
 | Part | Status | Outcome | Done when |
 |---|---|---|---|
-| 1. Trust | Done | Correct totals, isolated SQL, honest citations, working README | Part 1 plan complete |
+| 1. Trust | Done | Correct totals, isolated SQL, honest citations, working README | Every problem listed under Part 1 below is fixed |
 | 2. Insights dashboard | Done | Key metrics appear after upload, each linked to its source (PRD 3.4) | Uploading a PDF or CSV shows cards with working citations, using at most 1 LLM request per PDF and none per CSV |
 | 3. Quality checks | Done | About 20 questions with known answers; tests and type checks on GitHub | Score is recorded, and GitHub shows a failure when a test breaks |
 | 4. Better chat | Done | Follow-up questions; keyword plus vector search | Follow-ups work, and the Part 3 score does not drop |
