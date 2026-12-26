@@ -249,7 +249,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
 
 **Base URL:** `/` or `/api`
 
-Every endpoint except `/`, `/health` and `POST /guest` needs `Authorization: Bearer <Clerk session token>`, `X-Guest-Token: <guest token>`, or [local mode](#sign-in). Without a valid token the answer is 401. Someone else's ID gives 404, the same as an ID that does not exist. A reached limit gives 429, and most refusals that the page reacts to carry a `code` next to `detail`.
+Every endpoint except `/`, `/health`, `POST /guest` and `POST /webhooks/clerk` needs `Authorization: Bearer <Clerk session token>`, `X-Guest-Token: <guest token>`, or [local mode](#sign-in). Without a valid token the answer is 401. Someone else's ID gives 404, the same as an ID that does not exist. A reached limit gives 429, and most refusals that the page reacts to carry a `code` next to `detail`.
 
 ### Endpoint Categories
 
@@ -288,7 +288,12 @@ GET    /guest                 - Questions and uploads left, and when the trial e
 POST   /guest/claim           - Move a trial's chat to your account (needs both tokens)
 ```
 
-#### 5. Health & System Status
+#### 5. Webhooks
+```http
+POST   /webhooks/clerk        - Clerk reports a deleted account, and its data is deleted. Only signed messages are accepted
+```
+
+#### 6. Health & System Status
 ```http
 GET    /health                - System health check (database connection and embedding model readiness)
 GET    /                      - Root service identification endpoint
@@ -393,7 +398,7 @@ Tesseract OCR (for scanned PDF image extraction)
 
 ### Sign-in
 
-Weave uses [Clerk](https://clerk.com) for accounts. Create an application there in development mode, with email and password, a required email code at sign-up, and social sign-in turned off. Then copy these from its dashboard, under **API keys**. None of them is secret, and Weave does not need Clerk's secret key.
+Weave uses [Clerk](https://clerk.com) for accounts. Create an application there in development mode, with email and password, a required email code at sign-up, and social sign-in turned off. Then copy these from its dashboard, under **API keys**. None of these is secret, and Weave does not need Clerk's secret key.
 
 | Setting | Where | Value |
 |---|---|---|
@@ -401,6 +406,8 @@ Weave uses [Clerk](https://clerk.com) for accounts. Create an application there 
 | `CLERK_ISSUER` | `backend/.env` | Frontend API URL |
 | `CLERK_AUTHORIZED_PARTIES` | `backend/.env` | Address of the page: `http://localhost:5173` |
 | `VITE_CLERK_PUBLISHABLE_KEY` | `frontend/.env.local` | Publishable key |
+
+**Deleted accounts:** on a server that Clerk can reach, add a webhook for `user.deleted` in its dashboard, to `<server address>/webhooks/clerk`, and put its signing secret in `CLERK_WEBHOOK_SECRET`. Weave then deletes a person's chats, documents and messages with their account. This one is secret. Without it, the data stays.
 
 **Local mode, without Clerk:** set `LOCAL_USER_ID=user_local` in `backend/.env` and leave `VITE_CLERK_PUBLISHABLE_KEY` empty. Every request then acts as that user. The server refuses to start with it unless `APP_ENV=development`.
 

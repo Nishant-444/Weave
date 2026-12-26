@@ -12,6 +12,16 @@
 
 **Needs:** steps 1 to 3 finished. Steps marked **(you)** need your accounts, money or a decision.
 
+## Order of work
+
+Nishant decided on 2026-12-26 to leave deployment out for now. The code is done first: the known problems below, then Tasks 1, 1b and 2. Later: "Decisions needed first", Task 3 with the privacy page and `render.yaml`, and Task 4.
+
+## Built differently from this plan
+
+- **Task 1:** claimed `guests` rows are deleted too, first, in the same order as claiming a trial. Only IDs that start with `user_` are accepted, so a message can never delete the sample. The setting is `CLERK_WEBHOOK_SECRET`, and without it every message is refused. The signature is also tested with an example made by Svix. Not checked with a real message from Clerk, which needs a public address.
+- **Task 2:** this is in `apiFetch`, for every request. The text is "Weave was asleep or could not be reached. Please send that again.", because the page cannot tell the two apart.
+- **Two servers at once:** a new server still marks the old one's unfinished file as failed. The old one can no longer complete it, so the person sees that they must upload it again.
+
 ## Changes after building step 3
 
 - **`delete_collection_data`** is in `app/db/deletion.py` and needs a transaction.
@@ -20,18 +30,18 @@
 - **The size limit** in `core/body_limit.py` also applies to the webhook: 1 MB.
 - **`apiFetch`** now handles an expired trial for every request. Failed requests become an `ApiError` with the server's `code`, through `errorFrom`. Moving a trial already waits for a sleeping server (Task 2).
 - **`render.yaml`** still has the demo settings, which the backend no longer knows. The new limits to add are listed in the README under "Guest trial and limits".
-- **Two servers at once (Task 3):** starting a server marks every unfinished file as failed, also one that the old server is still processing during a deploy. The old one can then mark it as completed although its data is gone. Fix this before launch: complete a document only `WHERE status = 'processing'`, and treat no updated row as a failure. Run `load_sample` while no server is starting.
+- **Two servers at once (Task 3):** run `load_sample` while no server is starting, or its files are marked as failed.
 
 ### Known problems to fix before launch
 
-Found by the review of step 3, and not fixed there:
+Found by the review of step 3, and fixed after it:
 
-- [ ] A repeated claim, after the first one's reply was lost, opens the sample instead of the moved chat. The chat is still in the list.
-- [ ] A trial that expires while someone signs up is not explained.
-- [ ] "Your trial has expired" shows again after a new trial with the sample and then New chat.
-- [ ] When the database cannot be reached at startup, unfinished files stay "processing" until the next restart.
-- [ ] An empty AI answer uses up a question.
-- [ ] Two servers at once, as above.
+- [x] A repeated claim, after the first one's reply was lost, opens the sample instead of the moved chat. The chat is still in the list.
+- [x] A trial that expires while someone signs up is not explained.
+- [x] "Your trial has expired" shows again after a new trial with the sample and then New chat.
+- [x] When the database cannot be reached at startup, unfinished files stay "processing" until the next restart.
+- [x] An empty AI answer uses up a question.
+- [x] Two servers at once: the old one could complete a file whose data was gone.
 
 ## Global Constraints
 
@@ -63,9 +73,9 @@ Found by the review of step 3, and not fixed there:
 - Consumes: `delete_collection_data` (step 3)
 - Produces: `POST /webhooks/clerk`; `verify_webhook(headers: Mapping[str, str], body: bytes, now: float) -> dict`, raising `InvalidWebhook`; `async delete_user_data(user_id: str) -> int`; setting `clerk_webhook_secret: Optional[SecretStr]`
 
-- [ ] **Step 1: Tests:** valid signature; wrong signature; changed body; timestamp over 5 minutes old; several signatures in one header, where one is valid; missing headers; no secret configured. Every invalid case returns 400 and deletes nothing. `user.deleted` removes the user's collections, CSV tables, roles, sample messages and usage counts. Repeating it returns 200. Other events return 200 and do nothing. A database failure returns 500, so that Clerk tries again.
-- [ ] **Step 2: Implement** with the standard library: HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}`, using the base64 part of the `whsec_` secret, and `hmac.compare_digest`. Check this against Svix's current guide for manual verification. Add the path to `OPEN_PATHS` in `tests/test_ownership.py`.
-- [ ] **Step 3: Run all backend tests**, then commit `feat: delete a person's data with their account`
+- [x] **Step 1: Tests:** valid signature; wrong signature; changed body; timestamp over 5 minutes old; several signatures in one header, where one is valid; missing headers; no secret configured. Every invalid case returns 400 and deletes nothing. `user.deleted` removes the user's collections, CSV tables, roles, sample messages and usage counts. Repeating it returns 200. Other events return 200 and do nothing. A database failure returns 500, so that Clerk tries again.
+- [x] **Step 2: Implement** with the standard library: HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}`, using the base64 part of the `whsec_` secret, and `hmac.compare_digest`. Check this against Svix's current guide for manual verification. Add the path to `OPEN_PATHS` in `tests/test_ownership.py`.
+- [x] **Step 3: Run all backend tests**, then commit `feat: delete a person's data with their account`
 
 ### Task 1b: Make the AI SQL role impossible to leave
 
@@ -78,9 +88,9 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 
 **Files:** Modify `frontend/src/lib/api.ts`, `frontend/src/App.tsx`, `frontend/src/hooks/useChat.ts`
 
-- [ ] **Step 1: When a request gets no response**, show the existing waking notice and wait for `/health`. Then repeat reads automatically. Do not repeat questions, uploads or deletions: keep the typed question in the box, and say "Weave was asleep. Please send that again." `ChatPanel` empties the box when a question is sent, so `send` must report this failure to it. Loading a chat already has `reload` in `useChat`.
-- [ ] **Step 2: Check in the browser** by stopping the local backend with the page open, asking a question, then starting it again.
-- [ ] **Step 3: Run** `pnpm lint` and `pnpm build`, then commit `fix: recover when the server was asleep`
+- [x] **Step 1: When a request gets no response**, show the existing waking notice and wait for `/health`. Then repeat reads automatically. Do not repeat questions, uploads or deletions: keep the typed question in the box, and say "Weave was asleep. Please send that again." `ChatPanel` empties the box when a question is sent, so `send` must report this failure to it. Loading a chat already has `reload` in `useChat`.
+- [x] **Step 2: Check in the browser** by stopping the local backend with the page open, asking a question, then starting it again.
+- [x] **Step 3: Run** `pnpm lint` and `pnpm build`, then commit `fix: recover when the server was asleep`
 
 ### Task 3: Set up the services
 
