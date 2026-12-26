@@ -48,7 +48,7 @@
 
 ### Task 1b: Make the AI SQL role impossible to leave
 
-Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query with `set_config`, so only the SQL check prevents it.
+Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query with `set_config`, so only the SQL check prevents it. The independent review of step 1 then found a way past that check (now fixed), so do this task before anyone else can use Weave.
 
 - [ ] **Step 1: Run AI-written SQL on a separate connection**, logged in as its own database user (`SQL_DATABASE_URL`). That user owns nothing and has no rights except to switch to the collection roles, so leaving a role gives it nothing. It can still switch to another collection's role, so first decide with Nishant whether that is enough, or whether each collection needs its own login.
 - [ ] **Step 2: Check on the real database**, rolled back: after `set_config('role', 'none', true)`, reading `documents` through `query_to_xml` fails.

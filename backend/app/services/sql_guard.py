@@ -1,4 +1,6 @@
 """Checks AI-written SQL before it runs: read-only, and limited to known CSV tables."""
+import re
+import string
 from typing import Iterable, Set, Tuple
 
 import sqlglot
@@ -14,9 +16,18 @@ class SqlNotAllowed(ValueError):
     """The generated SQL is invalid or does something Weave does not permit."""
 
 
+# PostgreSQL lowercases only A-Z. str.lower() also turns the Kelvin sign into "k", for example.
+ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
 def _identifier_name(identifier: exp.Identifier) -> str:
     """Return the name as PostgreSQL resolves it: unquoted names are lowercase."""
-    return identifier.name if identifier.args.get("quoted") else identifier.name.lower()
+    name = identifier.name
+    return name if identifier.args.get("quoted") else name.translate(ASCII_LOWER)
+
+
+def _is_plain_name(name: str) -> bool:
+    return re.fullmatch(r"[^\W\d][\w$]*", name) is not None
 
 
 def _check_tables(
@@ -45,6 +56,22 @@ def guard_select(sql: str, allowed_tables: Set[str]) -> Tuple[str, Set[str]]:
     Check that `sql` is one read-only query over `allowed_tables`.
     Returns the SQL to run and the CSV tables it reads. Raises SqlNotAllowed otherwise.
     """
+    # sqlglot writes the SQL again, which can turn a checked name into live SQL. The text that
+    # runs must therefore pass the same check itself.
+    try:
+        sql_to_run, _ = _check(sql, allowed_tables)
+        rewritten, used = _check(sql_to_run, allowed_tables)
+    except SqlNotAllowed:
+        raise
+    except ValueError as exc:  # sqlglot raises this for some malformed SQL
+        raise SqlNotAllowed("Generated SQL could not be parsed.") from exc
+    if rewritten != sql_to_run:
+        raise SqlNotAllowed("Generated SQL could not be checked reliably.")
+    return sql_to_run, used
+
+
+def _check(sql: str, allowed_tables: Set[str]) -> Tuple[str, Set[str]]:
+    """Check `sql` once. Returns it as sqlglot writes it, and the CSV tables it reads."""
     try:
         statements = sqlglot.parse(sql, dialect="postgres")
     except SqlglotError as exc:
@@ -60,6 +87,15 @@ def guard_select(sql: str, allowed_tables: Set[str]) -> Tuple[str, Set[str]]:
             node, exp.Query
         ):
             raise SqlNotAllowed("Generated SQL must be read-only.")
+        if (
+            isinstance(node, exp.Identifier)
+            and not node.args.get("quoted")
+            and not _is_plain_name(node.name)
+        ):
+            raise SqlNotAllowed("Generated SQL contains a name that is not allowed.")
+        # sqlglot copies the contents of OPERATOR(...) without checking them
+        if isinstance(node, exp.Operator):
+            raise SqlNotAllowed("OPERATOR(...) is not allowed.")
         if isinstance(node, exp.Anonymous) and node.name.lower() not in SAFE_UNKNOWN_FUNCTIONS:
             raise SqlNotAllowed(f"Function '{node.name}' is not allowed.")
         if isinstance(node, exp.With) and node is not root_with:
