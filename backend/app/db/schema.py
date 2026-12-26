@@ -1,5 +1,6 @@
 import logging
 from app.core.database import db
+from app.db.sql_roles import ensure_roles
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -138,4 +139,6 @@ async def init_schema() -> None:
     except Exception as e:
         logger.error(f"Error initializing database schema: {e}")
         raise e
+
+    await ensure_roles()
 

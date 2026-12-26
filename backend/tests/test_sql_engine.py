@@ -65,6 +65,13 @@ class SqlEngineTests(unittest.IsolatedAsyncioTestCase):
             _, citations = await self.ask("SELECT y FROM csv_doc_a", "SELECT x FROM csv_doc_b")
         self.assertEqual([c.source_file for c in citations], ["b.csv"])
 
+    async def test_ai_sql_runs_as_the_collection_role(self):
+        self.fetch_readonly.side_effect = [RuntimeError("bad column"), [{"x": 1}]]
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            await self.ask("SELECT y FROM csv_doc_a", "SELECT x FROM csv_doc_a")
+        roles = [call.args[1:] for call in self.fetch_readonly.call_args_list]
+        self.assertEqual(roles, [("weave_c_" + "1" * 32,)] * 2)
+
     async def test_failed_repair_does_not_show_the_database_error(self):
         self.fetch_readonly.side_effect = RuntimeError("db.internal refused")
         with self.assertLogs("uvicorn.error", level="WARNING") as logs:

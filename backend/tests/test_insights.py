@@ -1,5 +1,6 @@
 import json
 import unittest
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
@@ -153,6 +154,7 @@ class SaveInsightsTests(unittest.IsolatedAsyncioTestCase):
     async def test_csv_uses_no_llm_request(self):
         self.assertEqual(await self.save_csv(), 2)
         self.generate.assert_not_called()
+        self.assertEqual({call.args[1:] for call in self.fetch.call_args_list}, {("weave_c_" + "1" * 32,)})
         total = self.calls[-1][1][1]
         self.assertIn("1,234.50", total)
         self.assertIn('SELECT ROUND(SUM("revenue"), 2) AS value FROM "csv_doc_a"', total)
@@ -192,7 +194,12 @@ class PipelineStageTests(unittest.IsolatedAsyncioTestCase):
             order.append("saved")
             return 1
 
+        @asynccontextmanager
+        async def transaction():
+            yield AsyncMock()
+
         with (
+            patch.object(module.db, "transaction", transaction),
             patch.object(module.db, "execute", execute),
             patch.object(module.db, "execute_many", AsyncMock()),
             patch.object(module.job_manager, "emit_event", emit),

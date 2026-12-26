@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.database import db
+from app.db.sql_roles import drop_role
 from app.models.collection import CollectionCreate, CollectionResponse
 
 logger = logging.getLogger("uvicorn.error")
@@ -120,4 +121,5 @@ async def delete_collection(collection_id: str) -> None:
         for table in tables:
             await conn.execute(f'DROP TABLE IF EXISTS "{table["table_name"]}";')
 
+        await drop_role(conn, col_uuid)
         await conn.execute("DELETE FROM collections WHERE id = $1;", col_uuid)

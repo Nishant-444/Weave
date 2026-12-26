@@ -5,6 +5,7 @@ from typing import Any, AsyncGenerator, Dict, List, Tuple
 from uuid import UUID
 
 from app.core.database import db
+from app.db.sql_roles import role_name
 from app.models.chat import Citation
 from app.llm import generate_llm_text, stream_llm_response
 from app.services.sql_guard import guard_select
@@ -100,6 +101,7 @@ User Question:
 """
 
     allowed_tables = {r["table_name"] for r in table_rows}
+    role = role_name(col_uuid)
     raw_sql = await generate_llm_text(sql_prompt)
     clean_sql, used_tables = guard_select(extract_sql(raw_sql), allowed_tables)
     logger.info(f"Generated SQL for query '{query}':\n{clean_sql}")
@@ -108,7 +110,7 @@ User Question:
     sql_results: List[Dict[str, Any]] = []
     execution_error: str = ""
     try:
-        sql_results = await db.fetch_all_readonly(clean_sql)
+        sql_results = await db.fetch_all_readonly(clean_sql, role)
     except Exception as e:
         execution_error = str(e)
         logger.warning(f"Initial SQL execution error: {execution_error}. Attempting 1-shot repair...")
@@ -134,7 +136,7 @@ Please output a corrected, working PostgreSQL SELECT query only. Use WITH only a
         repaired_sql_raw = await generate_llm_text(repair_prompt)
         try:
             clean_sql, used_tables = guard_select(extract_sql(repaired_sql_raw), allowed_tables)
-            sql_results = await db.fetch_all_readonly(clean_sql)
+            sql_results = await db.fetch_all_readonly(clean_sql, role)
             execution_error = ""
         except Exception as retry_err:
             execution_error = str(retry_err)
