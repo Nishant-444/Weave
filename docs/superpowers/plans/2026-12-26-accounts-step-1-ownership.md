@@ -153,8 +153,7 @@
   - Without `VITE_CLERK_PUBLISHABLE_KEY`: show the app without Clerk, for use with the backend's `LOCAL_USER_ID`. In a production build, show "Sign-in is not configured." instead.
 - [x] **Step 5: Header and wording:** add Clerk's account menu. The menu says "Chats" and the button "New chat"; code keeps the word "collection". With no collections, show "Start your first chat" with a button, and hide upload and the question box.
 - [x] **Step 6: Run** `pnpm lint` and `pnpm build`. Expected: no errors.
-- [ ] **Step 7: Check in the browser** with `LOCAL_USER_ID` set: the empty state, new chat, a CSV upload with live progress, a question, opening a source, and deleting. Repeat the main path at phone width.
-  *So far checked only against an in-memory stand-in for the backend, at both widths. Still to do with the real backend and database.*
+- [x] **Step 7: Check in the browser** with `LOCAL_USER_ID` set: the empty state, new chat, a CSV upload with live progress, a question, opening a source, and deleting. Repeat the main path at phone width.
 - [x] **Step 8: Commit** `feat: add sign-in to the page`
 
 ### Task 5: Set up Clerk and check everything together
