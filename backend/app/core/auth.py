@@ -21,6 +21,7 @@ class InvalidToken(Exception):
 @dataclass(frozen=True)
 class Caller:
     owner_id: str
+    is_guest: bool = False
 
 
 def verify_clerk_token(token: str) -> str:

@@ -17,6 +17,7 @@ beats a silently glued-together answer.
 from collections.abc import AsyncIterator
 import logging
 from app.core.config import get_settings
+from app.core.usage import record_ai_request
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -41,6 +42,7 @@ async def _stream_gemini(prompt: str, system_prompt: str) -> AsyncIterator[str]:
     client = genai.Client(api_key=settings.gemini_api_key.get_secret_value())
     config = {"system_instruction": system_prompt} if system_prompt else None
     
+    await record_ai_request()
     # Use native async client (client.aio) to prevent blocking the event loop
     stream = await client.aio.models.generate_content_stream(
         model=settings.gemini_model_name,
@@ -108,6 +110,7 @@ async def generate_llm_text(prompt: str, system_prompt: str = "") -> str:
         from google import genai
         client = genai.Client(api_key=settings.gemini_api_key.get_secret_value())
         config = {"system_instruction": system_prompt} if system_prompt else None
+        await record_ai_request()
         res = await client.aio.models.generate_content(
             model=settings.gemini_model_name,
             contents=prompt,

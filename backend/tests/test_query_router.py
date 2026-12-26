@@ -54,6 +54,7 @@ class RouteQueryTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(chat, engine, answer),
                     patch.object(chat, "get_collection", AsyncMock(return_value={"id": COLLECTION})),
                     patch.object(chat, "recent_history", AsyncMock(return_value=HISTORY)),
+                    patch.object(chat, "claim_question", AsyncMock()),
                     patch.object(chat, "save_exchange", AsyncMock()),
                 ):
                     response = await chat.chat_endpoint(

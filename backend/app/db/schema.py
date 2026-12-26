@@ -103,10 +103,13 @@ CREATE TABLE IF NOT EXISTS insights (
         REFERENCES documents(id, collection_id) ON DELETE CASCADE
 );
 
--- 8. Questions asked per day in demo mode, for the daily limit
-CREATE TABLE IF NOT EXISTS usage_daily (
-    day DATE PRIMARY KEY,
-    chat_requests INT NOT NULL
+-- 8. Counts per day for the limits in core/usage.py. usage_daily held the counts of the old demo mode.
+DROP TABLE IF EXISTS usage_daily;
+CREATE TABLE IF NOT EXISTS usage_counts (
+    day DATE NOT NULL,
+    key TEXT NOT NULL, -- 'ai', 'ai_guest', 'guest_uploads' or 'questions:<owner id>'
+    count INT NOT NULL,
+    PRIMARY KEY (day, key)
 );
 
 -- 9. Saved chats. A question and its answer have the same created_at, so only position gives their order.

@@ -14,14 +14,16 @@ Production-grade multi-tenant Retrieval-Augmented Generation (RAG) system:
 from contextlib import asynccontextmanager
 import logging
 from typing import AsyncGenerator
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import api_router
 from app.core.auth import warn_about_sign_in
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.demo import DemoModeMiddleware
+from app.core.usage import LimitReached
 from app.db.schema import init_schema
 
 logger = logging.getLogger("uvicorn.error")
@@ -74,6 +76,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(LimitReached)
+async def limit_reached(request: Request, exc: LimitReached) -> JSONResponse:
+    return JSONResponse({"detail": exc.message, "code": exc.code}, status_code=429)
+
 
 # include all api routes (both root and /api prefixes for client/proxy compatibility)
 app.include_router(api_router)

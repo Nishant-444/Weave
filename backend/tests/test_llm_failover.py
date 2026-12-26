@@ -1,7 +1,7 @@
 """Provider failover behavior of app.llm (no network: only the SDK clients are faked)."""
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from google.genai import errors
 from pydantic import SecretStr
@@ -61,6 +61,7 @@ class LLMFailoverTests(unittest.IsolatedAsyncioTestCase):
         for patcher in (
             patch("app.llm.get_settings", return_value=settings),
             patch("groq.AsyncGroq", fake_groq),
+            patch.object(llm, "record_ai_request", AsyncMock()),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
