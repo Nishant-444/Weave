@@ -1,6 +1,6 @@
 # Part 2: Insights Dashboard Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Status:** Done on 2026-12-24. Kept as a record of what was built and why.
 
 **Goal:** After an upload, show key numbers as cards, each linked to its source.
 
@@ -9,8 +9,6 @@
 **Tech Stack:** FastAPI, asyncpg, Gemini/Groq through `app.llm`, React
 
 **Spec:** `docs/superpowers/specs/2026-12-23-weave-roadmap-design.md`
-
-**Before starting:** Finish Part 1. This plan uses its column types, `fetch_all_readonly` and citations.
 
 ## Global Constraints
 
@@ -45,10 +43,10 @@
 - `Insight(document_id: str, source_file: str, type: Literal["pdf","sql_query"], metric: str, value: str, page_num: Optional[int], snippet: str, sql_query: Optional[str])`
 - `GET /insights?collection_id=<uuid>` returning `List[Insight]`
 
-- [ ] **Step 1: Tests.** With `db.fetch_all` patched: `test_returns_insights_for_collection`; `test_invalid_collection_id_returns_400`.
-- [ ] **Step 2: Table.** `insights(id UUID PK, document_id UUID, collection_id UUID, position INT, metric TEXT, value TEXT, type TEXT, page_num INT NULL, snippet TEXT, sql_query TEXT NULL, created_at TIMESTAMPTZ)`. Use the same composite foreign key to `documents(id, collection_id) ON DELETE CASCADE` as `chunks`, and an index on `collection_id`.
-- [ ] **Step 3: Endpoint.** Join `documents` for `source_file`. Newest document first, then `position`.
-- [ ] **Step 4: Commit** `feat: add insights storage and endpoint`
+- [x] **Step 1: Tests.** With `db.fetch_all` patched: `test_returns_insights_for_collection`; `test_invalid_collection_id_returns_400`.
+- [x] **Step 2: Table.** `insights(id UUID PK, document_id UUID, collection_id UUID, position INT, metric TEXT, value TEXT, type TEXT, page_num INT NULL, snippet TEXT, sql_query TEXT NULL, created_at TIMESTAMPTZ)`. Use the same composite foreign key to `documents(id, collection_id) ON DELETE CASCADE` as `chunks`, and an index on `collection_id`.
+- [x] **Step 3: Endpoint.** Join `documents` for `source_file`. Newest document first, then `position`.
+- [x] **Step 4: Commit** `feat: add insights storage and endpoint`
 
 ### Task 2: Create the insights
 
@@ -59,7 +57,7 @@
 - `parse_pdf_insights(raw: str, chunks: List[ExtractedChunk]) -> List[dict]` with keys `metric`, `value`, `page_num`, `snippet`
 - `csv_insight_queries(table: str, columns: List[ColumnDefinition]) -> List[Tuple[str, str]]`, giving `(metric, sql)`
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
 
 ```python
 def test_keeps_value_found_in_its_chunk(self):
@@ -90,11 +88,11 @@ def test_csv_metrics(self):
 ```
 
   Also `test_select_chunks_prefers_digits_and_respects_limit`, and `test_at_most_six_insights` for both PDF and CSV.
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
   - `select_chunks`: chunks containing a digit first, ranked by digit count, then returned in page order. 16,000 characters keeps the backup within Groq's limit of 8,000 tokens a minute.
   - `parse_pdf_insights`: strip Markdown fences. Compare after collapsing whitespace. The value must not start or end inside a longer word or number. Snippet: up to 280 characters around the value.
   - `csv_insight_queries`: skip columns with a name part of `id`, `year`, `zip`, `phone` or `code`. Average those with `rate`, `pct`, `percent`, `margin`, `ratio`, `price`, `score` or `age`; total the rest. Round to 2 decimals.
-- [ ] **Step 3: Commit** `feat: extract verified insights`
+- [x] **Step 3: Commit** `feat: extract verified insights`
 
 ### Task 3: Run it after each upload
 
@@ -102,9 +100,9 @@ def test_csv_metrics(self):
 
 **Interfaces:** Produces `async save_pdf_insights(document_id, collection_id, chunks) -> int` and `async save_csv_insights(document_id, collection_id, table, columns) -> int`, returning the number saved.
 
-- [ ] **Step 1: Tests**, patching `db` and `generate_llm_text`: `test_llm_failure_returns_zero`; `test_pdf_uses_one_llm_request`; `test_csv_uses_no_llm_request`; `test_reprocessing_replaces_old_insights`.
-- [ ] **Step 2: Implement.** Add the stage `extracting_insights` at 92%, before the document is marked completed. Catch and log every error in the two `save_` functions. The prompt numbers the chunks from 1, asks for up to 6 metrics as JSON, and says to copy each value exactly.
-- [ ] **Step 3: Commit** `feat: create insights during ingestion`
+- [x] **Step 1: Tests**, patching `db` and `generate_llm_text`: `test_llm_failure_returns_zero`; `test_pdf_uses_one_llm_request`; `test_csv_uses_no_llm_request`; `test_reprocessing_replaces_old_insights`.
+- [x] **Step 2: Implement.** Add the stage `extracting_insights` at 92%, before the document is marked completed. Catch and log every error in the two `save_` functions. The prompt numbers the chunks from 1, asks for up to 6 metrics as JSON, and says to copy each value exactly.
+- [x] **Step 3: Commit** `feat: create insights during ingestion`
 
 ### Task 4: Cards
 
@@ -118,7 +116,7 @@ def test_csv_metrics(self):
 [ report.pdf p.4 ] [ sales.csv     ] [ sales.csv ]
 ```
 
-- [ ] **Step 1: Build.** One horizontally scrolling row above the chat; render nothing when empty. Cards are `<button>` elements that open the existing `CitationModal`. Add `extracting_insights` to the stage type and display it as "Extracting insights".
-- [ ] **Step 2: Load** when the collection changes, an upload finishes or a document is deleted. Clear the cards first, and ignore responses for a collection that is no longer active.
-- [ ] **Step 3: Check.** `pnpm lint` and `pnpm build` pass. In the browser: a PDF and a CSV both produce cards, each opens the right source, and deleting a document removes its cards.
-- [ ] **Step 4: Commit** `feat: show insight cards`
+- [x] **Step 1: Build.** One horizontally scrolling row above the chat; render nothing when empty. Cards are `<button>` elements that open the existing `CitationModal`. Add `extracting_insights` to the stage type and display it as "Extracting insights".
+- [x] **Step 2: Load** when the collection changes, an upload finishes or a document is deleted. Clear the cards first, and ignore responses for a collection that is no longer active.
+- [x] **Step 3: Check.** `pnpm lint` and `pnpm build` pass. In the browser: a PDF and a CSV both produce cards, each opens the right source, and deleting a document removes its cards.
+- [x] **Step 4: Commit** `feat: show insight cards`

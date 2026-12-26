@@ -2,7 +2,7 @@
 Weave PDF/CSV RAG Application Entrypoint.
 
 Production-grade multi-tenant Retrieval-Augmented Generation (RAG) system:
-- Ingestion pipelines for PDFs (PyMuPDF + Tesseract OCR fallback (planned)) and CSVs (dynamic typed PostgreSQL tables + semantic vector embeddings).
+- Ingestion pipelines for PDFs (PyMuPDF + Tesseract OCR fallback) and CSVs (dynamic typed PostgreSQL tables + semantic vector embeddings).
 - 384-dimensional dense vector embeddings with pgvector HNSW indexing.
 - Query router directing qualitative questions to Hybrid Semantic RAG and numeric calculations to live SQL aggregation on PostgreSQL.
 - Dual-provider LLM failover (Google Gemini with automatic Groq fallback on quota exhaustion).

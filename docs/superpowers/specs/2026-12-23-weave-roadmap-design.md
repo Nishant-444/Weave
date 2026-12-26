@@ -1,14 +1,14 @@
 # Weave: Roadmap and Part 1 Design
 
 **Date:** 2026-12-23
-**Status:** Draft, waiting for Nishant's approval
+**Status:** Parts 1-4 done. Part 5 is built but not launched. Updated 2026-12-26.
 **Relationship to the PRD:** `docs/PRD.md` covers the original 72-hour build. This document covers what comes next.
 
 ## Intent
 
-Weave's promise is answers you can check: totals computed by the database and citations taken from retrieval. The app runs, but some totals can be wrong and some citations misleading. Fix that first, then add the missing headline feature, then put it online.
+Weave's promise is answers you can check: totals computed by the database and citations taken from retrieval. The order was: fix wrong totals and misleading citations, add the missing headline feature, then put it online.
 
-**Assumption to confirm:** the next audience is employers viewing a portfolio demo. If Weave becomes a product for real users instead, Part 5 moves ahead of Part 2.
+**Assumption to confirm:** the next audience is employers viewing a portfolio demo. If Weave becomes a product for real users instead, Part 5 needs a new design with accounts.
 
 ## Goals
 
@@ -30,24 +30,21 @@ Weave's promise is answers you can check: totals computed by the database and ci
 
 ## Roadmap
 
-Each part has its own plan in `docs/superpowers/plans/`. Plans 2-5 were written before the earlier parts were built, so re-check each one against the code before starting it.
+Each part has its own plan in `docs/superpowers/plans/`.
 
-| Part | Outcome | Done when |
-|---|---|---|
-| 1. Trust | Correct totals, isolated SQL, honest citations, working README | Part 1 plan complete |
-| 2. Insights dashboard | Key metrics appear after upload, each linked to its source (PRD 3.4) | Uploading a PDF or CSV shows cards with working citations, using at most 1 LLM request per PDF and none per CSV |
-| 3. Quality checks | About 20 questions with known answers; tests and type checks on GitHub | Score is recorded, and GitHub shows a failure when a test breaks |
-| 4. Better chat | Follow-up questions; keyword plus vector search | Follow-ups work, and the Part 3 score does not drop |
-| 5. Going live | Free public read-only demo with usage limits | Visitors can ask questions, but cannot change data or drain the quota |
+| Part | Status | Outcome | Done when |
+|---|---|---|---|
+| 1. Trust | Done | Correct totals, isolated SQL, honest citations, working README | Part 1 plan complete |
+| 2. Insights dashboard | Done | Key metrics appear after upload, each linked to its source (PRD 3.4) | Uploading a PDF or CSV shows cards with working citations, using at most 1 LLM request per PDF and none per CSV |
+| 3. Quality checks | Done | About 20 questions with known answers; tests and type checks on GitHub | Score is recorded, and GitHub shows a failure when a test breaks |
+| 4. Better chat | Done | Follow-up questions; keyword plus vector search | Follow-ups work, and the Part 3 score does not drop |
+| 5. Going live | Built, not launched | Free public read-only demo with usage limits | Visitors can ask questions, but cannot change data or drain the quota |
 
-**Known issues assigned to later parts**
-
-- Part 4: vector search filters by collection after the index scan, so a small collection in a large database may return too few results.
-- Part 5: uploads have no size limit; raw internal errors are shown to users.
+**Known issue:** if the demo server falls asleep while the page is open, the next question can hang or fail without the waking notice.
 
 ## Part 1 design
 
-### Problems
+### Problems (all fixed)
 
 | Problem | Evidence |
 |---|---|
@@ -72,4 +69,3 @@ The parser is backed by a read-only transaction with a 10-second database timeou
 - Column types are inferred from every row. Whole numbers use BIGINT, or NUMERIC when too large. 0/1 columns are numbers. Values with leading zeros are text.
 - PDF answers list only sources cited in the text. If the answer cites nothing, no sources are shown.
 - SQL answers list one source per CSV table actually queried.
-- Existing CSVs must be uploaded again to get corrected types. The Default collection is currently empty.

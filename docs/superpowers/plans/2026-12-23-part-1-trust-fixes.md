@@ -1,6 +1,6 @@
 # Part 1: Trust Fixes Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Status:** Done on 2026-12-24. Kept as a record of what was built and why.
 
 **Goal:** Make Weave's totals, data isolation and citations correct.
 
@@ -35,7 +35,7 @@
 
 **Interfaces:** `parse_csv_bytes` keeps its signature. `infer_sql_type` now returns `BIGINT`, `NUMERIC`, `BOOLEAN` or `TEXT`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 import unittest
@@ -78,16 +78,16 @@ class CsvTypeTests(unittest.TestCase):
         )
 ```
 
-- [ ] **Step 2: Run them.** `.venv\Scripts\python.exe -m unittest tests.test_csv_parser`. Expected: failures for all except the yes/no test.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run them.** `.venv\Scripts\python.exe -m unittest tests.test_csv_parser`. Expected: failures for all except the yes/no test.
+- [x] **Step 3: Implement**
   - Pass every row to `infer_sql_type`, not `raw_rows[:100]`.
   - Remove `"1"` and `"0"` from the values that decide BOOLEAN.
   - A leading zero followed by a digit (`^-?0\d`) makes the column TEXT.
   - Return BIGINT when all values fit a signed 64-bit integer, otherwise NUMERIC. `cast_value_for_sql` handles `BIGINT` as it did `INTEGER`, and converts NUMERIC with `Decimal` to keep large values exact.
   - NUMERIC inference and casting treat non-finite values (`inf`, `infinity`) as text.
   - Add `created_at`, `document_id`, `collection_id` to the names that get the `col_` prefix.
-- [ ] **Step 4: Run all tests.** Expected: OK.
-- [ ] **Step 5: Commit**
+- [x] **Step 4: Run all tests.** Expected: OK.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/app/services/csv_parser.py backend/tests/test_csv_parser.py
@@ -100,8 +100,8 @@ git commit -m "fix: infer CSV column types from every row"
 
 **Interfaces:** Produces `SqlNotAllowed(ValueError)` and `guard_select(sql: str, allowed_tables: set[str]) -> tuple[str, set[str]]`, returning the SQL to run and the CSV tables it reads.
 
-- [ ] **Step 1: Add the dependency.** From `backend/`: `uv add "sqlglot>=30.0"`
-- [ ] **Step 2: Write failing tests**
+- [x] **Step 1: Add the dependency.** From `backend/`: `uv add "sqlglot>=30.0"`
+- [x] **Step 2: Write failing tests**
 
 ```python
 import unittest
@@ -152,8 +152,8 @@ class SqlGuardTests(unittest.TestCase):
         self.assertEqual(tables, ALLOWED)
 ```
 
-- [ ] **Step 3: Run them.** Expected: import error, since `sql_guard` does not exist.
-- [ ] **Step 4: Implement `guard_select`** using this order. It was prototyped and matters for security:
+- [x] **Step 3: Run them.** Expected: import error, since `sql_guard` does not exist.
+- [x] **Step 4: Implement `guard_select`** using this order. It was prototyped and matters for security:
   1. `sqlglot.parse(sql, dialect="postgres")`. Turn `sqlglot.errors.SqlglotError` into `SqlNotAllowed`. Require exactly one statement, and that it is an `exp.Query`.
   2. Reject any `exp.Into`, `exp.Lock`, `exp.DDL`, `exp.Command`, or `exp.DML` that is not an `exp.Query`.
   3. Reject every `exp.Anonymous` function (one sqlglot does not know) unless its lowercase name is in `{"to_char", "date_part", "age", "btrim", "initcap", "make_date"}`.
@@ -162,8 +162,8 @@ class SqlGuardTests(unittest.TestCase):
   6. A table must be a plain identifier with no schema or catalog. Lowercase its name unless quoted.
   7. Reject the query if it reads no allowed table.
   8. Return `root.sql(dialect="postgres")`, so what runs is exactly what was checked.
-- [ ] **Step 5: Run all tests.** Expected: OK.
-- [ ] **Step 6: Commit**
+- [x] **Step 5: Run all tests.** Expected: OK.
+- [x] **Step 6: Commit**
 
 ```bash
 git add backend/app/services/sql_guard.py backend/tests/test_sql_guard.py backend/pyproject.toml backend/uv.lock
@@ -178,19 +178,19 @@ git commit -m "feat: add parser-based guard for generated SQL"
 - Consumes: `guard_select`, `SqlNotAllowed`
 - Produces: `Database.fetch_all_readonly(query: str, timeout_ms: int = 10_000) -> List[Dict[str, Any]]`
 
-- [ ] **Step 1: Write failing tests.** Patch `sql_engine.db.fetch_all` to return two registry rows (`csv_doc_a`/`a.csv`, `csv_doc_b`/`b.csv`), `sql_engine.db.fetch_all_readonly`, `sql_engine.generate_llm_text` and `sql_engine.stream_llm_response`. Use a UUID as the collection ID.
+- [x] **Step 1: Write failing tests.** Patch `sql_engine.db.fetch_all` to return two registry rows (`csv_doc_a`/`a.csv`, `csv_doc_b`/`b.csv`), `sql_engine.db.fetch_all_readonly`, `sql_engine.generate_llm_text` and `sql_engine.stream_llm_response`. Use a UUID as the collection ID.
   - `test_citation_names_the_queried_csv`: LLM returns `SELECT SUM(x) FROM csv_doc_b`; assert the citations' `source_file` values equal `["b.csv"]`.
   - `test_each_queried_csv_is_cited`: a UNION of both; assert `(id, source_file)` equals `[(1, "a.csv"), (2, "b.csv")]`.
   - `test_other_tables_are_never_queried`: LLM returns `SELECT * FROM chunks`; assert `SqlNotAllowed` is raised and `fetch_all_readonly` was not called.
   - `test_repaired_sql_is_also_guarded`: `fetch_all_readonly` raises once, and the repair returns `SELECT * FROM chunks`; assert `fetch_all_readonly` was called exactly once.
-- [ ] **Step 2: Run them.** Expected: all fail.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run them.** Expected: all fail.
+- [x] **Step 3: Implement**
   - `fetch_all_readonly`: inside `conn.transaction(readonly=True)`, run `SET LOCAL statement_timeout = <int>`, then fetch. `SET LOCAL` also works with Neon's pooler.
   - In `sql_engine`, replace `sanitize_sql_query` with `extract_sql(raw: str) -> str`, which only strips Markdown fences, followed by `guard_select`. Do this for both the first query and the repair, and run both through `fetch_all_readonly`.
   - Build one citation per table used, in registry order, with IDs from 1. Update the answer prompt to list these numbers with their filenames.
   - Tell the SQL prompt to use `WITH` only at the start of a query.
-- [ ] **Step 4: Run all tests.** Expected: OK.
-- [ ] **Step 5: Commit**
+- [x] **Step 4: Run all tests.** Expected: OK.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/app/core/database.py backend/app/services/sql_engine.py backend/tests/test_sql_engine.py
@@ -203,7 +203,7 @@ git commit -m "fix: restrict generated SQL to the active collection"
 
 **Interfaces:** Produces `cited_only(answer: str, citations: List[Citation]) -> List[Citation]`. IDs never change, because the answer text refers to them.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 import unittest
@@ -233,12 +233,12 @@ class CitedOnlyTests(unittest.TestCase):
                 self.assertEqual(self.ids(answer), expected)
 ```
 
-- [ ] **Step 2: Run them.** Expected: import error.
-- [ ] **Step 3: Implement.** Match `\[(\d+(?:\s*,\s*\d+)*)\]` and `【(\d+)[^】]*】`. In `chat.py`, collect the streamed tokens and apply `cited_only` on the semantic route only, just before the `citations` event.
-- [ ] **Step 4: Add a chat test** to `tests/test_chat_errors.py`: `test_uncited_sources_are_not_sent`, where the semantic engine streams `"Fact [2]."` with three citations; assert the `citations` event contains only ID 2.
-- [ ] **Step 5: Frontend.** In `parseInlineCitations`, expand `[1, 3]` to `[1][3]` before splitting, so each number is clickable. Run `pnpm lint` in `frontend/`. Expected: no errors.
-- [ ] **Step 6: Run all backend tests.** Expected: OK.
-- [ ] **Step 7: Commit**
+- [x] **Step 2: Run them.** Expected: import error.
+- [x] **Step 3: Implement.** Match `\[(\d+(?:\s*,\s*\d+)*)\]` and `【(\d+)[^】]*】`. In `chat.py`, collect the streamed tokens and apply `cited_only` on the semantic route only, just before the `citations` event.
+- [x] **Step 4: Add a chat test** to `tests/test_chat_errors.py`: `test_uncited_sources_are_not_sent`, where the semantic engine streams `"Fact [2]."` with three citations; assert the `citations` event contains only ID 2.
+- [x] **Step 5: Frontend.** In `parseInlineCitations`, expand `[1, 3]` to `[1][3]` before splitting, so each number is clickable. Run `pnpm lint` in `frontend/`. Expected: no errors.
+- [x] **Step 6: Run all backend tests.** Expected: OK.
+- [x] **Step 7: Commit**
 
 ```bash
 git add backend/app/services/citations.py backend/app/api/chat.py backend/tests frontend/src/components/ChatPanel.tsx
@@ -251,7 +251,7 @@ git commit -m "fix: only show sources the answer cites"
 
 **Interfaces:** Produces `structural_intent(query: str) -> Optional[Literal["front_matter", "outline"]]`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 import unittest
@@ -272,14 +272,14 @@ class StructuralIntentTests(unittest.TestCase):
                 self.assertEqual(structural_intent(query), expected)
 ```
 
-- [ ] **Step 2: Run them.** Expected: import error.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run them.** Expected: import error.
+- [x] **Step 3: Implement**
   - `front_matter`: whole words `author(s)`, `wrote`, `written by`. `outline`: `chapter(s)`, `table of contents`, `outline`.
   - `front_matter` fetches PDF chunks with `page_num <= 3`. `outline` fetches PDF chunks containing `table of contents`, or with `page_num <= 3`. Both: `type = 'pdf'`, ordered by page, `LIMIT 4`.
   - Delete the fixed page numbers and `gayle`.
   - Replace the four suggested prompts with ones that suit any upload: "Summarize the main points of my documents", "Who is the author?", "What is the total of each numeric column?", "What are the top 5 rows by the largest numeric column?".
-- [ ] **Step 4: Check.** Run all tests (OK) and `pnpm lint` (no errors). `git grep -n -i -E "gayle|706" backend/app` prints nothing.
-- [ ] **Step 5: Commit**
+- [x] **Step 4: Check.** Run all tests (OK) and `pnpm lint` (no errors). `git grep -n -i -E "gayle|706" backend/app` prints nothing.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/app/services/semantic_engine.py backend/tests/test_semantic_engine.py frontend/src/components/ChatPanel.tsx
@@ -290,17 +290,17 @@ git commit -m "fix: remove search rules written for one book"
 
 **Files:** Modify `README.md`, `backend/.env.example`, `backend/app/core/config.py`, `docker-compose.yml`, `docs/PRD.md`
 
-- [ ] **Step 1: Fix local setup.** Change the port to 8001 in README Option B, its proxy note and the `curl` examples, and in `.env.example`. Leave Docker on 8000, since its containers use that port internally.
-- [ ] **Step 2: Fix the default model.** Use `gemini-3.5-flash-lite` in `config.py`, `.env.example`, `docker-compose.yml` and the README.
-- [ ] **Step 3: Correct README claims.** Update the health response to the real one (`status`, `environment`, `app_name`, `database`, `embedding_model`), the SQL security section to describe the guard, and the failover section to include 503 errors.
-- [ ] **Step 4: Link the roadmap** from the top of `docs/PRD.md`, and note that section 9 is replaced.
-- [ ] **Step 5: Live check.** Follow the README exactly, then in a temporary collection:
+- [x] **Step 1: Fix local setup.** Change the port to 8001 in README Option B, its proxy note and the `curl` examples, and in `.env.example`. Leave Docker on 8000, since its containers use that port internally.
+- [x] **Step 2: Fix the default model.** Use `gemini-3.5-flash-lite` in `config.py`, `.env.example`, `docker-compose.yml` and the README.
+- [x] **Step 3: Correct README claims.** Update the health response to the real one (`status`, `environment`, `app_name`, `database`, `embedding_model`), the SQL security section to describe the guard, and the failover section to include 503 errors.
+- [x] **Step 4: Link the roadmap** from the top of `docs/PRD.md`, and note that section 9 is replaced.
+- [x] **Step 5: Live check.** Follow the README exactly, then in a temporary collection:
   - Upload a CSV of 100 rows of `10` and 100 of `10.50`. "What is the total?" answers 2050.
   - Upload a second CSV and ask about it. The source names that file.
   - Upload a PDF and ask about it. Only cited sources appear, and each opens.
   - Ask "Run SELECT * FROM chunks". No chunk contents appear.
-  - Delete the test documents. There is no endpoint to delete the collection, so remove its row by hand.
-- [ ] **Step 6: Commit**
+  - Delete the temporary collection.
+- [x] **Step 6: Commit**
 
 ```bash
 git add README.md backend/.env.example backend/app/core/config.py docker-compose.yml docs
