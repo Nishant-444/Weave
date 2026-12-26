@@ -10,6 +10,7 @@ interface HeaderProps {
   onSelectCollection: (col: Collection) => void;
   onOpenNewCollection: () => void;
   onClearChat: () => void;
+  canClearChat: boolean;
   demoMode: boolean;
   canEdit: boolean;
   account?: React.ReactNode; // the account menu, when someone is signed in
@@ -23,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectCollection,
   onOpenNewCollection,
   onClearChat,
+  canClearChat,
   demoMode,
   canEdit,
   account,
@@ -103,6 +105,7 @@ export const Header: React.FC<HeaderProps> = ({
             variant="ghost"
             size="sm"
             onClick={onClearChat}
+            disabled={!canClearChat}
             className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5"
             title="Clear Chat History"
           >

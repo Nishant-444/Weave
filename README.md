@@ -32,7 +32,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 - **Dual-Path CSV Ingestion & Execution**:
   - **Path A (Semantic Search)**: Row-to-text serialization embedded into 384-dimensional dense vectors in `pgvector` for qualitative/semantic questions.
   - **Path B (Live SQL Aggregation)**: Type inference automatically parses currencies (`$1,304.12`, `-$81.55`), percentages (`24.08%`), numbers, and dates into dynamic typed PostgreSQL tables (`csv_doc_<doc_id_hex>`) for exact mathematical aggregations (`SUM`, `AVG`, `ROUND`, `GROUP BY`).
-- **Follow-Up Questions**: A question like *"and in 2024?"* is rewritten into a full question from the last 6 messages, in the same LLM request that picks the route. The chat shows what was searched for.
+- **Saved Chats**: Each finished answer is saved with its question and sources, so a chat is still there after a refresh or on another device.
+- **Follow-Up Questions**: A question like *"and in 2024?"* is rewritten into a full question from the last 6 saved messages, in the same LLM request that picks the route. The chat shows what was searched for.
 - **Keyword + Vector Search**: PostgreSQL full-text search finds exact names and codes that vectors miss. Both result lists are combined by rank (reciprocal rank fusion).
 - **Hybrid Structural Search with Tesseract OCR Fallback**:
   - Captures document structure (Title, Front-matter, Table of Contents) ensuring accurate answers to macro-level queries (*"who is the author"*, *"list all chapters"*).
@@ -224,6 +225,16 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `table_name` (TEXT: `csv_doc_<doc_id_hex>`)
    - `column_definitions` (JSONB: column names and inferred SQL types)
 6. **`csv_doc_<id_hex>`**: Dynamic typed PostgreSQL tables generated per CSV file with clean headers, numeric precision, and sanitized column types.
+7. **`messages`**: Saved chats. A question and its answer are saved together, once the answer is complete.
+   - `id` (UUID, Primary Key)
+   - `position` (BIGINT, generated: the order of the messages, because a question and its answer have the same `created_at`)
+   - `collection_id` (UUID, Foreign Key → `collections.id` ON DELETE CASCADE)
+   - `owner_id` (TEXT: whose chat it is)
+   - `role` (TEXT: `'user'` | `'assistant'`)
+   - `content` (TEXT)
+   - `route`, `route_reason`, `searched_for` (TEXT, answers only; `searched_for` only when the question was rewritten)
+   - `citations` (JSONB: the cited sources with their snippets, which stay readable after a document is deleted)
+   - `created_at` (TIMESTAMPTZ)
 
 ---
 
@@ -258,7 +269,9 @@ DELETE /document/{id}         - Cascade delete document, chunks, and drop dynami
 #### 3. Interactive RAG Query & Streaming
 ```http
 POST   /chat                  - SSE streaming endpoint with routing, token stream, citations, and completion events
-                                (question up to 1000 characters, history up to 6 messages; 429 at the demo limit)
+                                (question up to 1000 characters; 429 at the demo limit)
+GET    /collections/{id}/messages - Your saved chat, oldest first
+DELETE /collections/{id}/messages - Clear your saved chat and keep the documents
 ```
 
 #### 4. Health & System Status
@@ -545,10 +558,12 @@ event: citations
 data: {"citations": [{"id": 1, "source_file": "Cracking-the-coding-interview.pdf", "page_num": 105, "type": "pdf", "snippet": "Dynamic Programming is mainly an optimization over plain recursion..."}]}
 
 event: done
-data: {"status": "completed", "route": "semantic"}
+data: {"status": "completed", "route": "semantic", "saved": true}
 ```
 
-To ask a follow-up, also send earlier messages, oldest first: `"history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]`. `standalone_query` is the question that was searched for.
+To ask a follow-up, just ask it: the last 6 saved messages are used. `standalone_query` is the question that was searched for. `saved` is `false` when the answer could not be saved.
+
+Only in [local mode](#sign-in), a request can bring its own earlier messages, oldest first: `"history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]`. Nothing is then saved. The evaluation uses this.
 
 ### 3. SQL Aggregation Q&A (CSVs)
 ```bash
@@ -572,7 +587,7 @@ event: citations
 data: {"citations": [{"id": 1, "source_file": "test_financial_benchmark.csv", "type": "sql_query", "snippet": "Computed from PostgreSQL table 'csv_doc_8f1b2c4a'. The query returned 1 row(s).", "sql_query": "SELECT SUM(\"total_revenue_m\") AS total_revenue, ROUND(AVG(\"operating_margin\"), 2) AS avg_margin FROM \"csv_doc_8f1b2c4a\" WHERE \"company_name\" ILIKE '%Apex Systems%';"}]}
 
 event: done
-data: {"status": "completed", "route": "sql"}
+data: {"status": "completed", "route": "sql", "saved": true}
 ```
 
 ---
@@ -620,11 +635,12 @@ The server sleeps after 15 idle minutes and takes about a minute to wake. The pa
 Weave/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                     # Route endpoints (chat, collections, documents, health, ingest)
+│   │   ├── api/                     # Route endpoints (chat, messages, collections, documents, health, ingest)
 │   │   ├── core/                    # Settings, sign-in, ownership & asyncpg database pool
 │   │   ├── db/                      # Schema, database roles for CSV questions, assign_owner command
 │   │   ├── models/                  # Pydantic data contracts (chat, citations, documents, jobs)
 │   │   ├── services/
+│   │   │   ├── chat_history.py      # Saves chats, and reads them for follow-up questions
 │   │   │   ├── citations.py         # Keeps only the sources an answer cites
 │   │   │   ├── csv_ingest_pipeline.py # Dual-path CSV ingestion orchestrator
 │   │   │   ├── csv_parser.py        # Type inference, column sanitization, row serializer
@@ -649,6 +665,7 @@ Weave/
 ├── frontend/
 │   ├── src/
 │   │   ├── components/              # UI components & modals (ChatPanel, DocumentList, etc.)
+│   │   ├── hooks/                   # useChat: loads, sends and clears one saved chat
 │   │   ├── lib/                     # Dynamic API helper & utilities
 │   │   ├── types/                   # TypeScript interface definitions
 │   │   ├── App.tsx                  # Main layout & state orchestrator
@@ -677,7 +694,7 @@ Weave/
 ### Planned Enhancements (v2.0)
 - Cross-encoder re-ranking (`FlashRank` / `bge-reranker-small`) for refined top-k precision.
 - Celery + Redis distributed worker task queue for massive multi-document bulk ingestion.
-- Saved chats, a guest trial and usage limits per person.
+- A guest trial and usage limits per person.
 
 ---
 

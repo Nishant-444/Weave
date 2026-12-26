@@ -13,16 +13,15 @@ import { ServerNotice } from "@/components/ServerNotice";
 import {
   Collection,
   DocumentItem,
-  ChatMessage,
   Citation,
   Insight,
   JobProgressEvent,
 } from "@/types";
 import { apiFetch } from "@/lib/api";
+import { useChat } from "@/hooks/useChat";
 import { waitForServer } from "@/lib/health";
 import { readEvents } from "@/lib/sse";
 
-const MAX_HISTORY_MESSAGES = 6;
 const WAKING_NOTICE_DELAY_MS = 2_500; // an awake server answers sooner, so no notice flashes up
 
 export function App({ account }: { account?: ReactNode }) {
@@ -31,10 +30,7 @@ export function App({ account }: { account?: ReactNode }) {
   const lifetime = useRef(new AbortController());
   useEffect(() => {
     lifetime.current = new AbortController();
-    return () => {
-      lifetime.current.abort();
-      activeChatRequest.current?.abort();
-    };
+    return () => lifetime.current.abort();
   }, []);
   const request = (endpoint: string, init: RequestInit = {}) =>
     apiFetch(endpoint, { signal: lifetime.current.signal, ...init });
@@ -50,7 +46,7 @@ export function App({ account }: { account?: ReactNode }) {
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [insights, setInsights] = useState<{ collectionId: string; items: Insight[] } | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const chat = useChat(activeCollection?.id);
 
   // Lets slow responses check that their collection is still the one on screen
   const activeCollectionId = useRef<string | undefined>(undefined);
@@ -60,10 +56,6 @@ export function App({ account }: { account?: ReactNode }) {
   // Ingestion State
   const [activeJob, setActiveJob] = useState<JobProgressEvent | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-
-  // Streaming State
-  const [isStreaming, setIsStreaming] = useState(false);
-  const activeChatRequest = useRef<AbortController | null>(null);
 
   // Modals
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
@@ -105,18 +97,6 @@ export function App({ account }: { account?: ReactNode }) {
       fetchInsights(activeCollection.id);
     }
   }, [activeCollection]);
-
-  // 3. A conversation belongs to one collection, so start again when it changes
-  useEffect(() => {
-    resetChat();
-  }, [activeCollection?.id]);
-
-  const resetChat = () => {
-    activeChatRequest.current?.abort();
-    activeChatRequest.current = null;
-    setIsStreaming(false);
-    setMessages([]);
-  };
 
   const fetchCollections = async () => {
     const { signal } = lifetime.current;
@@ -160,7 +140,7 @@ export function App({ account }: { account?: ReactNode }) {
     }
   };
 
-  // 4. Upload File Handler
+  // 3. Upload File Handler
   const handleUploadFile = async (file: File) => {
     if (!activeCollection) return;
     const { signal } = lifetime.current;
@@ -222,7 +202,7 @@ export function App({ account }: { account?: ReactNode }) {
     }
   };
 
-  // 5. Delete Document Handler
+  // 4. Delete Document Handler
   const handleDeleteDoc = async (docId: string) => {
     if (!confirm("Are you sure you want to delete this document and all its chunks/tables?")) {
       return;
@@ -238,7 +218,7 @@ export function App({ account }: { account?: ReactNode }) {
     }
   };
 
-  // 6. Create Collection Handler
+  // 5. Create Collection Handler
   const handleCreateCollection = async (name: string, description?: string) => {
     const res = await request("/collections", {
       method: "POST",
@@ -256,142 +236,13 @@ export function App({ account }: { account?: ReactNode }) {
     setActiveCollection(newCol);
   };
 
-  // 7. Send Chat Message (SSE Streaming)
-  const handleSendMessage = async (query: string) => {
-    if (!activeCollection || isStreaming) return;
-
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: query,
-      timestamp: new Date().toISOString(),
-    };
-
-    const assistantMessageId = crypto.randomUUID();
-    const initialAssistantMessage: ChatMessage = {
-      id: assistantMessageId,
-      role: "assistant",
-      content: "",
-      isStreaming: true,
-      timestamp: new Date().toISOString(),
-    };
-
-    const history = messages
-      .filter((msg) => !msg.isStreaming && !msg.isError && msg.content.trim())
-      .slice(-MAX_HISTORY_MESSAGES)
-      .map(({ role, content }) => ({ role, content }));
-
-    const chatRequest = new AbortController();
-    activeChatRequest.current = chatRequest;
-
-    setMessages((prev) => [...prev, userMessage, initialAssistantMessage]);
-    setIsStreaming(true);
-
+  // 6. Clear Chat Handler
+  const handleClearChat = async () => {
+    if (!confirm("Delete all messages in this chat? Your documents are kept.")) return;
     try {
-      const response = await request("/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query,
-          collection_id: activeCollection.id,
-          history,
-        }),
-        signal: chatRequest.signal,
-      });
-
-      if (!response.ok) {
-        // The server explains limits (429) and failures (500) in "detail". Validation errors send a list instead.
-        const body = await response.json().catch(() => null);
-        throw new Error(typeof body?.detail === "string" ? body.detail : "Chat request failed");
-      }
-
-      for await (const { event: eventType, data: dataStr } of readEvents(response)) {
-        try {
-          const parsed = JSON.parse(dataStr);
-
-          if (eventType === "routing") {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? {
-                      ...msg,
-                      route: parsed.route,
-                      routeReason: parsed.reason,
-                      searchedFor:
-                        parsed.standalone_query !== query ? parsed.standalone_query : undefined,
-                    }
-                  : msg
-              )
-            );
-          } else if (eventType === "token") {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? { ...msg, content: msg.content + parsed.token }
-                  : msg
-              )
-            );
-          } else if (eventType === "citations") {
-            const citList: Citation[] = parsed.citations || [];
-            const sqlCit = citList.find((c) => c.type === "sql_query");
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? {
-                      ...msg,
-                      citations: citList,
-                      sqlQuery: sqlCit?.sql_query || null,
-                    }
-                  : msg
-              )
-            );
-          } else if (eventType === "error") {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? {
-                      ...msg,
-                      content: parsed.error || "An error occurred while generating the response.",
-                      isStreaming: false,
-                      isError: true,
-                    }
-                  : msg
-              )
-            );
-          } else if (eventType === "done") {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? { ...msg, isStreaming: false }
-                  : msg
-              )
-            );
-          }
-        } catch {
-          // Ignore non-JSON raw strings
-        }
-      }
+      await chat.clear();
     } catch (err: any) {
-      if (chatRequest.signal.aborted) return;
-      console.error("Chat error:", err);
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === assistantMessageId
-            ? {
-                ...msg,
-                content: err.message || "Unable to retrieve response.",
-                isStreaming: false,
-                isError: true,
-              }
-            : msg
-        )
-      );
-    } finally {
-      // After a reset, a newer request may already be running
-      if (activeChatRequest.current === chatRequest) {
-        activeChatRequest.current = null;
-        setIsStreaming(false);
-      }
+      alert(err.message);
     }
   };
 
@@ -403,7 +254,8 @@ export function App({ account }: { account?: ReactNode }) {
         activeCollection={activeCollection}
         onSelectCollection={setActiveCollection}
         onOpenNewCollection={() => setIsNewCollectionOpen(true)}
-        onClearChat={resetChat}
+        onClearChat={handleClearChat}
+        canClearChat={canEdit && chat.messages.length > 0 && !chat.isLoading && !chat.isStreaming}
         demoMode={demoMode}
         canEdit={canEdit}
         account={account}
@@ -456,12 +308,15 @@ export function App({ account }: { account?: ReactNode }) {
             onOpen={setSelectedCitation}
           />
           <ChatPanel
-            messages={messages}
-            onSendMessage={handleSendMessage}
+            messages={chat.messages}
+            isLoading={chat.isLoading}
+            loadFailed={chat.loadFailed}
+            onReload={chat.reload}
+            onSendMessage={chat.send}
             onOpenCitation={setSelectedCitation}
-            isStreaming={isStreaming}
+            isStreaming={chat.isStreaming}
             collectionName={activeCollection?.name ?? ""}
-            isReady={serverState === "ready" && activeCollection !== null}
+            isReady={serverState === "ready" && activeCollection !== null && !chat.isLoading && !chat.loadFailed}
             demoMode={demoMode}
           />
         </div>
