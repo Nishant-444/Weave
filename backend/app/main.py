@@ -28,10 +28,15 @@ from app.core.errors import Refused
 from app.core.guests import clean_up_hourly
 from app.core.usage import LimitReached
 from app.db.schema import init_schema
-from app.services.ingest_queue import fail_interrupted_documents
+from app.services.ingest_queue import fail_interrupted_documents, ingest_queue
 
 logger = logging.getLogger("uvicorn.error")
 settings = get_settings()
+
+
+async def prepare_database() -> None:
+    await init_schema()
+    await fail_interrupted_documents()
 
 
 @asynccontextmanager
@@ -40,11 +45,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     warn_about_sign_in()
     await db.connect()
     
+    repair_task = None
     try:
-        await init_schema()
-        await fail_interrupted_documents()
+        await prepare_database()
     except Exception as e:
         logger.warning(f"Schema initialization deferred or failed: {e}")
+        ingest_queue.is_open = False
+        repair_task = asyncio.create_task(ingest_queue.open_after(prepare_database))
 
     # pre-run embedding model in background thread
     from app.services.embedding import embedding_service
@@ -59,6 +66,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # everything after "yield" runs when the server shuts down
     clean_up_task.cancel()
+    if repair_task:
+        repair_task.cancel()
     await db.disconnect()
 
 

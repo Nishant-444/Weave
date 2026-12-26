@@ -387,7 +387,7 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
 
       {isVisitor && !activeCollection && (!isReturning || collections) ? (
         <GuestStart
-          notice={notice}
+          notice={guestToken() ? null : notice} // not about a new trial
           error={startError}
           isBusy={isUploading || isOpeningSample}
           isReady={isReady}

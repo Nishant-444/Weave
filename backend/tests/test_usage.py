@@ -150,6 +150,13 @@ class ChatLimitTests(UsageCase):
                     self.ask()
                 self.assertEqual(used(), 2)
 
+    def test_empty_answer_is_a_failure_and_given_back(self):
+        for tokens in ([], ["", " \n"]):
+            with self.subTest(tokens), self.assertLogs("uvicorn.error", level="ERROR"):
+                self.tokens = tokens
+                self.assertIn(SAFE_MESSAGE, self.ask().text)
+                self.assertEqual(self.usage.counts[MY_QUESTIONS], 0)
+
     def test_question_that_cannot_be_given_back_still_reports_the_failure(self):
         self.tokens = [RuntimeError("AI down")]
         self.patch(usage.db, "execute", AsyncMock(side_effect=RuntimeError("db down")))

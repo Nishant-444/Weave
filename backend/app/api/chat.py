@@ -102,6 +102,8 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
                         "event": "token",
                         "data": json.dumps({"token": token}),
                     }
+                if not answer.strip():
+                    raise RuntimeError("the AI gave an empty answer")
         except Exception as e:
             # Closing the page is not an Exception, so it does not give the question back
             logger.error(f"Error while answering query: {e}")
@@ -121,7 +123,7 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
 
         # A task of its own, so that closing the page now does not lose a finished answer
         save = None
-        if answer.strip() and not uses_own_history:
+        if not uses_own_history:
             save = asyncio.create_task(
                 try_to_save(collection_id, caller.owner_id, query, answer, routing_decision, citations)
             )

@@ -184,9 +184,10 @@ class PipelineStageTests(unittest.IsolatedAsyncioTestCase):
     async def run_pipeline(self, module, save_name, process, file_bytes):
         order = []
 
-        async def execute(sql, *args):
+        async def fetch_val(sql, *args):
             if "status = 'completed'" in sql:
                 order.append("completed")
+            return args[0]
 
         async def emit(**event):
             order.append(event["stage"])
@@ -201,7 +202,8 @@ class PipelineStageTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(module.db, "transaction", transaction),
-            patch.object(module.db, "execute", execute),
+            patch.object(module.db, "execute", AsyncMock()),
+            patch.object(module.db, "fetch_val", fetch_val),
             patch.object(module.db, "execute_many", AsyncMock()),
             patch.object(module.job_manager, "emit_event", emit),
             patch.object(module.embedding_service, "embed_texts", lambda texts: [[0.0]] * len(texts)),

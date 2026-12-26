@@ -9,7 +9,7 @@ from app.core.database import db
 from app.db.sql_roles import grant_table
 from app.services.csv_parser import parse_csv_bytes
 from app.services.embedding import embedding_service
-from app.services.ingest_queue import IngestLimits, fail_document
+from app.services.ingest_queue import IngestLimits, complete_document, fail_document
 from app.services.insights import save_csv_insights
 from app.services.job_manager import job_manager
 
@@ -186,10 +186,7 @@ async def process_csv_document(
         await save_csv_insights(document_id, collection_id, dynamic_table_name, col_defs)
 
         # Mark document completed
-        await db.execute(
-            "UPDATE documents SET status = 'completed' WHERE id = $1;",
-            UUID(document_id),
-        )
+        await complete_document(document_id)
 
         # --- Stage 6: Done ---
         await job_manager.emit_event(

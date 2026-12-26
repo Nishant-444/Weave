@@ -45,6 +45,10 @@ class FakeConnection:
         await self.execute(sql)
         return []
 
+    async def fetchval(self, sql, *args):
+        await self.execute(sql, *args)
+        return args[0]
+
 
 class FakePool:
     def __init__(self, conn):

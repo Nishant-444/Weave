@@ -288,7 +288,8 @@ class ClaimTests(GuestCase):
         self.assertEqual(self.moved(), [
             ("UPDATE collections SET owner_id = $1, name = $2 WHERE id = $3;", OWNER.owner_id, "Report", COLLECTION),
             ("UPDATE messages SET owner_id = $1 WHERE owner_id = $2;", OWNER.owner_id, GUEST.owner_id),
-            ("UPDATE guests SET claimed_by = $1 WHERE id = $2;", OWNER.owner_id, GUEST.guest_id),
+            ("UPDATE guests SET claimed_by = $1, claimed_collection = $2 WHERE id = $3;",
+             OWNER.owner_id, COLLECTION, GUEST.guest_id),
         ])
         self.assertTrue(self.job_manager.is_owner(self.job_id, OWNER.owner_id))
         self.assertFalse(self.job_manager.is_owner(self.job_id, GUEST.owner_id))
@@ -299,10 +300,15 @@ class ClaimTests(GuestCase):
         self.assertTrue(self.job_manager.is_owner(self.job_id, GUEST.owner_id))
 
     def test_claim_twice_by_the_same_user_is_harmless(self):
-        self.conn.fetchrow.return_value = {"id": GUEST.guest_id, "claimed_by": OWNER.owner_id, "is_expired": True}
-        response = self.claim()
-        self.assertEqual((response.status_code, response.json()), (200, {"collection_id": None}))
-        self.assertEqual(self.moved(), [])
+        """It gives the same answer, because the first one may have been lost on its way to the page."""
+        for moved in (COLLECTION, None):
+            with self.subTest(moved):
+                self.conn.fetchrow.return_value = {
+                    "id": GUEST.guest_id, "claimed_by": OWNER.owner_id, "is_expired": True, "claimed_collection": moved}
+                response = self.claim()
+                self.assertEqual(
+                    (response.status_code, response.json()), (200, {"collection_id": moved and str(moved)}))
+                self.assertEqual(self.moved(), [])
 
     def test_refused_claims_return_404(self):
         for name, row in {

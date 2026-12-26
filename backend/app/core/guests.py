@@ -78,16 +78,18 @@ def free_name(name: str, taken: Set[str]) -> str:
 async def claim_guest(token: str, user_id: str) -> Optional[UUID]:
     """Give the guest's chat and messages to a user, and return the chat's ID.
 
-    Raises LookupError if this user cannot have them. Returns None if there is no chat, or it was moved before.
+    Raises LookupError if this user cannot have them. Returns None if there is no chat. Repeating it gives the
+    same answer.
     """
     collection_id = None
     async with db.transaction() as conn:
         guest = await conn.fetchrow(
-            "SELECT id, claimed_by, expires_at <= NOW() AS is_expired FROM guests WHERE token_hash = $1 FOR UPDATE;",
+            "SELECT id, claimed_by, claimed_collection, expires_at <= NOW() AS is_expired "
+            "FROM guests WHERE token_hash = $1 FOR UPDATE;",
             hash_token(token),
         )
         if guest and guest["claimed_by"] == user_id:
-            return None
+            return guest["claimed_collection"]
         if not guest or guest["claimed_by"] or guest["is_expired"]:
             raise LookupError("no guest to claim")
 
@@ -102,7 +104,9 @@ async def claim_guest(token: str, user_id: str) -> Optional[UUID]:
                 "UPDATE collections SET owner_id = $1, name = $2 WHERE id = $3;", user_id, name, row["id"])
             collection_id = row["id"]
         await conn.execute("UPDATE messages SET owner_id = $1 WHERE owner_id = $2;", user_id, owner_id)
-        await conn.execute("UPDATE guests SET claimed_by = $1 WHERE id = $2;", user_id, guest["id"])
+        await conn.execute(
+            "UPDATE guests SET claimed_by = $1, claimed_collection = $2 WHERE id = $3;",
+            user_id, collection_id, guest["id"])
     job_manager.change_owner(owner_id, user_id)
     return collection_id
 

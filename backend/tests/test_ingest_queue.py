@@ -178,7 +178,8 @@ class PipelineCase(unittest.IsolatedAsyncioTestCase):
         self.execute = AsyncMock()
         self.embed = Mock(side_effect=lambda texts: [[0.0]] * len(texts))
         self.conn, transaction = fake_transaction()
-        self.db = Mock(execute=self.execute, execute_many=AsyncMock(), transaction=transaction)
+        self.db = Mock(execute=self.execute, execute_many=AsyncMock(), transaction=transaction,
+                       fetch_val=AsyncMock(return_value=UUID(DOCUMENT)))
         self.insights = AsyncMock()
         for module in (ingest_pipeline, csv_ingest_pipeline):
             self.patch(module, "job_manager", self.jobs)
@@ -307,6 +308,41 @@ class GiveBackTests(PipelineCase):
         # A finished one is not
         await self.process("csv", b"x\n1\n")
         self.assertEqual(len(stage_then), 1)
+
+
+class OverlappingServersTests(PipelineCase):
+    async def test_file_that_another_server_marked_as_failed_is_not_completed(self):
+        self.db.fetch_val.return_value = None  # its status is not "processing" any more
+        for kind, content in [("pdf", pdf(1)), ("csv", b"x\n1\n")]:
+            with self.subTest(kind), self.assertLogs("uvicorn.error", level="ERROR"):
+                self.conn.execute.reset_mock()
+                self.assertIs(await self.process(kind, content), False)
+                self.assertEqual(self.jobs.jobs[self.job_id].stage, "failed")
+                # What was saved after the other server deleted it goes too
+                self.assertIn(f'DROP TABLE IF EXISTS "csv_doc_{UUID(DOCUMENT).hex}";',
+                              [c.args[0] for c in self.conn.execute.await_args_list])
+
+    def test_only_a_file_in_progress_changes(self):
+        """So a guest's upload is given back once, and the first reason stays."""
+        self.assertIn("status = 'processing'", ingest_queue.COMPLETE_SQL)
+        self.assertIn("d.status = 'processing'", usage.RETURN_GUEST_UPLOAD_SQL)
+        self.assertIn("status = 'processing'", ingest_queue.FAIL_SQL)
+
+
+class StartupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_uploads_wait_until_interrupted_files_are_repaired(self):
+        queue = IngestQueue()
+        repair = AsyncMock(side_effect=[RuntimeError("db down"), RuntimeError("db down"), 1])
+        with patch.object(ingest_queue, "REPAIR_RETRY_SECONDS", 0.01), self.assertLogs("uvicorn.error", level="ERROR"):
+            task = asyncio.create_task(queue.open_after(repair))
+            await asyncio.sleep(0)
+            with self.assertRaises(LimitReached) as raised:
+                queue.check_room()
+            self.assertEqual(raised.exception.code, "busy")
+            async with asyncio.timeout(1):
+                await task
+        self.assertEqual(repair.await_count, 3)
+        queue.check_room()
 
 
 class InterruptedTests(PipelineCase):

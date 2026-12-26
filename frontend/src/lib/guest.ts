@@ -61,13 +61,13 @@ export interface Claim {
   collectionId: string | null; // null when the visitor only used the sample
 }
 
-let claiming: Promise<Claim | null> | null = null;
+let claiming: Promise<Claim | "expired" | null> | null = null;
 
 /**
- * Move the trial's chat to the account that has just signed in. Returns null when there is no trial to move.
+ * Move the trial's chat to the account that has just signed in. Returns "expired" when the trial is gone.
  * Throws when it did not work. The token is then kept, so that it can be tried again.
  */
-export function claimGuest(): Promise<Claim | null> {
+export function claimGuest(): Promise<Claim | "expired" | null> {
   const token = guestToken();
   if (!token) return Promise.resolve(null);
   claiming ??= (async () => {
@@ -79,7 +79,7 @@ export function claimGuest(): Promise<Claim | null> {
       signal: AbortSignal.timeout(CLAIM_TIMEOUT_MS),
     });
     if (res.ok || res.status === 404) forgetGuestToken();
-    if (res.status === 404) return null;
+    if (res.status === 404) return "expired";
     if (!res.ok) throw await errorFrom(res, "The trial could not be moved.");
     return { collectionId: (await res.json()).collection_id };
   })().finally(() => {

@@ -135,8 +135,10 @@ CREATE TABLE IF NOT EXISTS guests (
     uploads_used INT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL,
-    claimed_by TEXT -- the user who signed up and got the guest's data
+    claimed_by TEXT, -- the user who signed up and got the guest's data
+    claimed_collection UUID -- the chat they got
 );
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS claimed_collection UUID;
 
 -- 11. Indexes for performance
 

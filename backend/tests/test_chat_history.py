@@ -108,10 +108,10 @@ class SaveTests(ChatCase):
 
     async def test_empty_answer_is_not_saved(self):
         for tokens in ([], ["", " \n"]):
-            with self.subTest(tokens=tokens):
+            with self.subTest(tokens=tokens), self.assertLogs("uvicorn.error", level="ERROR"):
                 self.tokens = tokens
                 events = await self.ask()
-                self.assertEqual((events[-1][0], events[-1][1]["saved"]), ("done", False))
+                self.assertEqual(events[-1][0], "error")
                 self.execute.assert_not_called()
 
     async def test_closed_page_saves_nothing(self):

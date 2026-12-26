@@ -51,11 +51,12 @@ UPLOADS_USED_SQL = "SELECT uploads_used FROM guests WHERE id = $1;"
 RETURN_GUEST_QUESTION_SQL = (
     "UPDATE guests SET questions_used = questions_used - 1 WHERE id = $1 AND questions_used > 0;")
 
-# By document, so that a guest who deletes a file while it is processed does not get another upload
+# By document, so that a guest who deletes a file while it is processed does not get another upload.
+# Only while it is processed, so that it is given back once. Run this before the status changes.
 RETURN_GUEST_UPLOAD_SQL = """
 UPDATE guests SET uploads_used = uploads_used - 1
 FROM documents d JOIN collections c ON c.id = d.collection_id
-WHERE d.id = $1 AND c.owner_id = 'guest_' || guests.id::text AND uploads_used > 0;
+WHERE d.id = $1 AND d.status = 'processing' AND c.owner_id = 'guest_' || guests.id::text AND uploads_used > 0;
 """
 
 SIGN_UP_TO_UPLOAD = "Sign up free to upload more files."

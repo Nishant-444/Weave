@@ -93,7 +93,8 @@ function SignedInApp() {
   const { userId, getToken } = useAuth();
   // Undefined while the visitor's trial is being moved to this account, which must finish before the chats load
   const [claim, setClaim] = useState<Claim | null | undefined>(() => (guestToken() ? undefined : null));
-  const [claimState, setClaimState] = useState<"moving" | "slow" | "failed">("moving");
+  const [claimState, setClaimState] = useState<"moving" | "slow" | "failed" | "expired">("moving");
+  const isMoving = claimState === "moving" || claimState === "slow";
 
   // A layout effect, so that it is set before the app's first request
   useLayoutEffect(() => {
@@ -102,11 +103,15 @@ function SignedInApp() {
   }, [getToken]);
 
   useEffect(() => {
-    if (claim !== undefined || claimState === "failed") return;
+    if (claim !== undefined || !isMoving) return;
     let isCurrent = true;
     const timer = setTimeout(() => setClaimState("slow"), CLAIM_NOTICE_DELAY_MS);
     claimGuest()
-      .then((moved) => isCurrent && setClaim(moved))
+      .then((moved) => {
+        if (!isCurrent) return;
+        if (moved === "expired") setClaimState("expired");
+        else setClaim(moved);
+      })
       .catch((e) => {
         console.error("Failed to move the trial to the account:", e);
         if (isCurrent) setClaimState("failed");
@@ -116,7 +121,22 @@ function SignedInApp() {
       isCurrent = false;
       clearTimeout(timer);
     };
-  }, [claim, claimState === "failed"]);
+  }, [claim, isMoving]);
+
+  if (claim === undefined && claimState === "expired") {
+    return (
+      <Welcome>
+        <div className="flex flex-col items-center gap-3">
+          <p role="alert" className="max-w-sm text-sm">
+            You are signed in. Your trial had already expired, so its chat could not be moved to your account.
+          </p>
+          <Button size="sm" onClick={() => setClaim(null)}>
+            Continue
+          </Button>
+        </div>
+      </Welcome>
+    );
+  }
 
   if (claim === undefined && claimState === "failed") {
     return (

@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.database import db
 from app.services.pdf_parser import extract_pdf_text_by_pages, chunk_extracted_pages
 from app.services.embedding import embedding_service
-from app.services.ingest_queue import IngestLimits, fail_document
+from app.services.ingest_queue import IngestLimits, complete_document, fail_document
 from app.services.insights import save_pdf_insights
 from app.services.job_manager import job_manager
 
@@ -93,10 +93,7 @@ async def process_pdf_document(
 
         if total_chunks == 0:
             logger.warning(f"Document {document_id} has no extractable text.")
-            await db.execute(
-                "UPDATE documents SET status = 'completed' WHERE id = $1;",
-                UUID(document_id),
-            )
+            await complete_document(document_id)
             await job_manager.emit_event(
                 job_id=job_id,
                 stage="done",
@@ -171,10 +168,7 @@ async def process_pdf_document(
         await save_pdf_insights(document_id, collection_id, chunks)
 
         # Update document status to completed
-        await db.execute(
-            "UPDATE documents SET status = 'completed' WHERE id = $1;",
-            UUID(document_id),
-        )
+        await complete_document(document_id)
 
         # --- Stage 6: Done ---
         await job_manager.emit_event(
