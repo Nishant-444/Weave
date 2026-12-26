@@ -33,7 +33,7 @@ export const NewCollectionModal: React.FC<NewCollectionModalProps> = ({
       setDescription("");
       onClose();
     } catch (err: any) {
-      setError(err.message || "Failed to create collection");
+      setError(err.message || "Failed to create the chat");
     } finally {
       setIsSubmitting(false);
     }
@@ -50,10 +50,10 @@ export const NewCollectionModal: React.FC<NewCollectionModalProps> = ({
             </div>
             <div>
               <h3 className="font-poppins text-sm font-bold text-foreground">
-                Create Collection
+                New chat
               </h3>
               <p className="text-xs text-muted-foreground">
-                Isolate documents and queries into a new tenant workspace.
+                Each chat has its own documents, which only you can see.
               </p>
             </div>
           </div>
@@ -72,7 +72,7 @@ export const NewCollectionModal: React.FC<NewCollectionModalProps> = ({
 
           <div className="space-y-1">
             <label className="text-xs font-poppins font-medium text-foreground">
-              Collection Name *
+              Chat name *
             </label>
             <Input
               value={name}
@@ -116,7 +116,7 @@ export const NewCollectionModal: React.FC<NewCollectionModalProps> = ({
               ) : (
                 <Plus className="h-3.5 w-3.5 mr-1" />
               )}
-              Create Workspace
+              Create chat
             </Button>
           </div>
         </form>

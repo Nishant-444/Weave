@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { ReactNode, useState, useEffect, useRef } from "react";
+import { MessagesSquare, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { IngestionZone } from "@/components/IngestionZone";
 import { DocumentList } from "@/components/DocumentList";
@@ -16,13 +18,27 @@ import {
   Insight,
   JobProgressEvent,
 } from "@/types";
-import { apiUrl } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { waitForServer } from "@/lib/health";
+import { readEvents } from "@/lib/sse";
 
 const MAX_HISTORY_MESSAGES = 6;
 const WAKING_NOTICE_DELAY_MS = 2_500; // an awake server answers sooner, so no notice flashes up
 
-export function App() {
+export function App({ account }: { account?: ReactNode }) {
+  // Stops every running request when the app closes, such as after signing out. This effect must stay first:
+  // React's strict mode closes and reopens the app, and the effects below need the new controller.
+  const lifetime = useRef(new AbortController());
+  useEffect(() => {
+    lifetime.current = new AbortController();
+    return () => {
+      lifetime.current.abort();
+      activeChatRequest.current?.abort();
+    };
+  }, []);
+  const request = (endpoint: string, init: RequestInit = {}) =>
+    apiFetch(endpoint, { signal: lifetime.current.signal, ...init });
+
   // Server State
   const [serverState, setServerState] = useState<"connecting" | "waking" | "ready" | "unavailable">("connecting");
   const [connectAttempt, setConnectAttempt] = useState(0);
@@ -30,7 +46,7 @@ export function App() {
   const canEdit = serverState === "ready" && !demoMode; // unknown until the server answers
 
   // State
-  const [collections, setCollections] = useState<Collection[]>([]);
+  const [collections, setCollections] = useState<Collection[] | null>(null); // null until loaded
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [insights, setInsights] = useState<{ collectionId: string; items: Insight[] } | null>(null);
@@ -103,24 +119,23 @@ export function App() {
   };
 
   const fetchCollections = async () => {
+    const { signal } = lifetime.current;
     try {
-      const res = await fetch(apiUrl("/collections"));
-      if (res.ok) {
-        const data: Collection[] = await res.json();
-        setCollections(data);
-        if (data.length > 0 && !activeCollection) {
-          const defaultCol = data.find((c) => c.name === "Default") || data[0];
-          setActiveCollection(defaultCol);
-        }
-      }
+      const res = await request("/collections");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: Collection[] = await res.json();
+      setCollections(data);
+      setActiveCollection((current) => current ?? data[0] ?? null);
     } catch (e) {
+      if (signal.aborted) return;
       console.error("Failed to fetch collections:", e);
+      setServerState("unavailable"); // offers a retry
     }
   };
 
   const fetchDocuments = async (colId: string) => {
     try {
-      const res = await fetch(apiUrl(`/documents?collection_id=${colId}`));
+      const res = await request(`/documents?collection_id=${colId}`);
       if (res.ok) {
         const data: DocumentItem[] = await res.json();
         if (colId === activeCollectionId.current) setDocuments(data);
@@ -132,13 +147,13 @@ export function App() {
 
   const fetchInsights = async (colId: string) => {
     if (colId !== activeCollectionId.current) return;
-    const request = ++latestInsightsRequest.current;
+    const requestNumber = ++latestInsightsRequest.current;
     setInsights(null);
     try {
-      const res = await fetch(apiUrl(`/insights?collection_id=${colId}`));
+      const res = await request(`/insights?collection_id=${colId}`);
       if (res.ok) {
         const data: Insight[] = await res.json();
-        if (request === latestInsightsRequest.current) setInsights({ collectionId: colId, items: data });
+        if (requestNumber === latestInsightsRequest.current) setInsights({ collectionId: colId, items: data });
       }
     } catch (e) {
       console.error("Failed to fetch insights:", e);
@@ -148,6 +163,7 @@ export function App() {
   // 4. Upload File Handler
   const handleUploadFile = async (file: File) => {
     if (!activeCollection) return;
+    const { signal } = lifetime.current;
     setIsUploading(true);
 
     const formData = new FormData();
@@ -155,7 +171,7 @@ export function App() {
     formData.append("collection_id", activeCollection.id);
 
     try {
-      const res = await fetch(apiUrl("/upload"), {
+      const res = await request("/upload", {
         method: "POST",
         body: formData,
       });
@@ -165,39 +181,37 @@ export function App() {
         throw new Error(err.detail || "Upload failed");
       }
 
-      const uploadData = await res.json();
-      const jobId = uploadData.job_id;
-
-      // Subscribe to live SSE progress stream
-      const eventSource = new EventSource(apiUrl(`/ingest/progress/${jobId}`));
-
-      eventSource.addEventListener("progress", (e) => {
-        try {
-          const progress: JobProgressEvent = JSON.parse(e.data);
-          setActiveJob(progress);
-
-          if (progress.stage === "done" || progress.stage === "failed") {
-            eventSource.close();
-            setIsUploading(false);
-            fetchDocuments(activeCollection.id);
-            fetchInsights(activeCollection.id);
-            setTimeout(() => setActiveJob(null), 5000);
-          }
-        } catch (err) {
-          console.error("Error parsing SSE event:", err);
-        }
-      });
-
-      eventSource.onerror = () => {
-        eventSource.close();
-        setIsUploading(false);
-        fetchDocuments(activeCollection.id);
-        fetchInsights(activeCollection.id);
-      };
+      const { job_id: jobId } = await res.json();
+      try {
+        await followProgress(jobId);
+      } catch (e) {
+        // The file is still being processed, so this is not a failed upload
+        if (!signal.aborted) console.error("Upload progress stopped early:", e);
+      }
+      if (signal.aborted) return;
+      setIsUploading(false);
+      fetchDocuments(activeCollection.id);
+      fetchInsights(activeCollection.id);
     } catch (err: any) {
+      if (signal.aborted) return;
       console.error("Upload error:", err);
       setIsUploading(false);
       alert(err.message || "Failed to upload document");
+    }
+  };
+
+  /** Show live progress until the file is processed, or the server stops sending. */
+  const followProgress = async (jobId: string) => {
+    const response = await request(`/ingest/progress/${jobId}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    for await (const { event, data } of readEvents(response)) {
+      if (event !== "progress") continue;
+      const progress: JobProgressEvent = JSON.parse(data);
+      setActiveJob(progress);
+      if (progress.stage === "done" || progress.stage === "failed") {
+        setTimeout(() => setActiveJob(null), 5000);
+        return;
+      }
     }
   };
 
@@ -207,7 +221,7 @@ export function App() {
       return;
     }
     try {
-      const res = await fetch(apiUrl(`/document/${docId}`), { method: "DELETE" });
+      const res = await request(`/document/${docId}`, { method: "DELETE" });
       if (res.ok && activeCollection) {
         fetchDocuments(activeCollection.id);
         fetchInsights(activeCollection.id);
@@ -219,7 +233,7 @@ export function App() {
 
   // 6. Create Collection Handler
   const handleCreateCollection = async (name: string, description?: string) => {
-    const res = await fetch(apiUrl("/collections"), {
+    const res = await request("/collections", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, description }),
@@ -227,11 +241,11 @@ export function App() {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.detail || "Failed to create collection");
+      throw new Error(err.detail || "Failed to create the chat");
     }
 
     const newCol: Collection = await res.json();
-    setCollections((prev) => [...prev, newCol]);
+    setCollections((prev) => [...(prev ?? []), newCol]);
     setActiveCollection(newCol);
   };
 
@@ -260,14 +274,14 @@ export function App() {
       .slice(-MAX_HISTORY_MESSAGES)
       .map(({ role, content }) => ({ role, content }));
 
-    const request = new AbortController();
-    activeChatRequest.current = request;
+    const chatRequest = new AbortController();
+    activeChatRequest.current = chatRequest;
 
     setMessages((prev) => [...prev, userMessage, initialAssistantMessage]);
     setIsStreaming(true);
 
     try {
-      const response = await fetch(apiUrl("/chat"), {
+      const response = await request("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -275,7 +289,7 @@ export function App() {
           collection_id: activeCollection.id,
           history,
         }),
-        signal: request.signal,
+        signal: chatRequest.signal,
       });
 
       if (!response.ok) {
@@ -284,110 +298,74 @@ export function App() {
         throw new Error(typeof body?.detail === "string" ? body.detail : "Chat request failed");
       }
 
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
+      for await (const { event: eventType, data: dataStr } of readEvents(response)) {
+        try {
+          const parsed = JSON.parse(dataStr);
 
-      if (!reader) {
-        throw new Error("No response body stream");
-      }
-
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const normalized = buffer.replace(/\r\n/g, "\n");
-        const blocks = normalized.split("\n\n");
-        buffer = blocks.pop() || "";
-
-        for (const block of blocks) {
-          if (!block.trim()) continue;
-
-          let eventType = "message";
-          let dataStr = "";
-
-          const blockLines = block.split("\n");
-          for (const line of blockLines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith("event:")) {
-              eventType = trimmed.replace("event:", "").trim();
-            } else if (trimmed.startsWith("data:")) {
-              dataStr = trimmed.replace("data:", "").trim();
-            }
+          if (eventType === "routing") {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? {
+                      ...msg,
+                      route: parsed.route,
+                      routeReason: parsed.reason,
+                      searchedFor:
+                        parsed.standalone_query !== query ? parsed.standalone_query : undefined,
+                    }
+                  : msg
+              )
+            );
+          } else if (eventType === "token") {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, content: msg.content + parsed.token }
+                  : msg
+              )
+            );
+          } else if (eventType === "citations") {
+            const citList: Citation[] = parsed.citations || [];
+            const sqlCit = citList.find((c) => c.type === "sql_query");
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? {
+                      ...msg,
+                      citations: citList,
+                      sqlQuery: sqlCit?.sql_query || null,
+                    }
+                  : msg
+              )
+            );
+          } else if (eventType === "error") {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? {
+                      ...msg,
+                      content: parsed.error || "An error occurred while generating the response.",
+                      isStreaming: false,
+                      isError: true,
+                    }
+                  : msg
+              )
+            );
+          } else if (eventType === "done") {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, isStreaming: false }
+                  : msg
+              )
+            );
           }
-
-          if (!dataStr) continue;
-
-          try {
-            const parsed = JSON.parse(dataStr);
-
-            if (eventType === "routing") {
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? {
-                        ...msg,
-                        route: parsed.route,
-                        routeReason: parsed.reason,
-                        searchedFor:
-                          parsed.standalone_query !== query ? parsed.standalone_query : undefined,
-                      }
-                    : msg
-                )
-              );
-            } else if (eventType === "token") {
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? { ...msg, content: msg.content + parsed.token }
-                    : msg
-                )
-              );
-            } else if (eventType === "citations") {
-              const citList: Citation[] = parsed.citations || [];
-              const sqlCit = citList.find((c) => c.type === "sql_query");
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? {
-                        ...msg,
-                        citations: citList,
-                        sqlQuery: sqlCit?.sql_query || null,
-                      }
-                    : msg
-                )
-              );
-            } else if (eventType === "error") {
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? {
-                        ...msg,
-                        content: parsed.error || "An error occurred while generating the response.",
-                        isStreaming: false,
-                        isError: true,
-                      }
-                    : msg
-                )
-              );
-            } else if (eventType === "done") {
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? { ...msg, isStreaming: false }
-                    : msg
-                )
-              );
-            }
-          } catch {
-            // Ignore non-JSON raw strings
-          }
+        } catch {
+          // Ignore non-JSON raw strings
         }
       }
     } catch (err: any) {
-      if (request.signal.aborted) return;
+      if (chatRequest.signal.aborted) return;
       console.error("Chat error:", err);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -403,7 +381,7 @@ export function App() {
       );
     } finally {
       // After a reset, a newer request may already be running
-      if (activeChatRequest.current === request) {
+      if (activeChatRequest.current === chatRequest) {
         activeChatRequest.current = null;
         setIsStreaming(false);
       }
@@ -414,24 +392,42 @@ export function App() {
     <div className="flex h-screen w-screen flex-col bg-background text-foreground overflow-hidden font-sans">
       {/* Top Navbar */}
       <Header
-        collections={collections}
+        collections={collections ?? []}
         activeCollection={activeCollection}
         onSelectCollection={setActiveCollection}
         onOpenNewCollection={() => setIsNewCollectionOpen(true)}
         onClearChat={resetChat}
         demoMode={demoMode}
         canEdit={canEdit}
+        account={account}
       />
 
       {(serverState === "waking" || serverState === "unavailable") && (
         <ServerNotice state={serverState} onRetry={retryConnection} />
       )}
 
-      {/* Main Two-Pane Workspace. Small screens stack it, with the chat first. */}
+      {collections?.length === 0 ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+          <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary">
+            <MessagesSquare className="h-6 w-6" />
+          </div>
+          <h2 className="font-poppins text-lg font-bold">Start your first chat</h2>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            Give it a name, add a PDF or CSV, and ask questions about it.
+          </p>
+          {canEdit && (
+            <Button size="sm" className="mt-3 gap-1 font-poppins text-xs" onClick={() => setIsNewCollectionOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              New chat
+            </Button>
+          )}
+        </main>
+      ) : (
+      /* Main Two-Pane Workspace. Small screens stack it, with the chat first. */
       <main className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden">
         {/* Left Pane: Ingestion & Document Explorer (Fixed Width) */}
         <div className="order-2 lg:order-1 w-full lg:w-[400px] xl:w-[430px] flex flex-col gap-4 shrink-0 lg:overflow-y-auto">
-          {canEdit && (
+          {canEdit && activeCollection && (
             <IngestionZone
               onUploadFile={handleUploadFile}
               activeJob={activeJob}
@@ -457,12 +453,13 @@ export function App() {
             onSendMessage={handleSendMessage}
             onOpenCitation={setSelectedCitation}
             isStreaming={isStreaming}
-            collectionName={activeCollection?.name || "Default"}
+            collectionName={activeCollection?.name ?? ""}
             isReady={serverState === "ready" && activeCollection !== null}
             demoMode={demoMode}
           />
         </div>
       </main>
+      )}
 
       {/* Modals & Drawers */}
       <CitationModal
@@ -481,5 +478,3 @@ export function App() {
     </div>
   );
 }
-
-export default App;

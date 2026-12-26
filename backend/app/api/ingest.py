@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sse_starlette.sse import EventSourceResponse
 
-from app.core.auth import Caller, current_caller
+from app.core.auth import Caller, CallerFirstRoute, current_caller
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.ownership import get_collection
@@ -14,7 +14,7 @@ from app.services.ingest_pipeline import process_pdf_document
 from app.services.csv_ingest_pipeline import process_csv_document
 
 logger = logging.getLogger("uvicorn.error")
-router = APIRouter(tags=["ingest"])
+router = APIRouter(tags=["ingest"], route_class=CallerFirstRoute)
 
 READ_SIZE = 1024 * 1024
 

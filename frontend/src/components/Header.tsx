@@ -1,5 +1,5 @@
 import React from "react";
-import { Layers, Plus, Database, Trash2 } from "lucide-react";
+import { Layers, MessagesSquare, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Collection } from "@/types";
@@ -12,6 +12,7 @@ interface HeaderProps {
   onClearChat: () => void;
   demoMode: boolean;
   canEdit: boolean;
+  account?: React.ReactNode; // the account menu, when someone is signed in
 }
 
 const REPOSITORY_URL = "https://github.com/Nishant-444/Weave";
@@ -24,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   onClearChat,
   demoMode,
   canEdit,
+  account,
 }) => {
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -58,27 +60,29 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Center: Collection Switcher */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
-            <Database className="h-3.5 w-3.5 text-foreground" />
-            <span className="hidden font-medium text-foreground sm:inline">Collection:</span>
-            <select
-              aria-label="Collection"
-              value={activeCollection?.id || ""}
-              onChange={(e) => {
-                const selected = collections.find((c) => c.id === e.target.value);
-                if (selected) onSelectCollection(selected);
-              }}
-              className="bg-transparent font-medium text-foreground outline-none cursor-pointer hover:underline"
-            >
-              {collections.map((c) => (
-                <option key={c.id} value={c.id} className="bg-popover text-popover-foreground">
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Center: Chat Switcher */}
+        <div className="flex min-w-0 items-center gap-2">
+          {collections.length > 0 && (
+            <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
+              <MessagesSquare className="h-3.5 w-3.5 shrink-0 text-foreground" />
+              <span className="hidden font-medium text-foreground sm:inline">Chats:</span>
+              <select
+                aria-label="Chats"
+                value={activeCollection?.id || ""}
+                onChange={(e) => {
+                  const selected = collections.find((c) => c.id === e.target.value);
+                  if (selected) onSelectCollection(selected);
+                }}
+                className="min-w-0 max-w-40 truncate bg-transparent font-medium text-foreground outline-none cursor-pointer hover:underline"
+              >
+                {collections.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-popover text-popover-foreground">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {canEdit && (
             <Button
@@ -88,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="h-8 gap-1 text-xs font-poppins"
             >
               <Plus className="h-3.5 w-3.5" />
-              New Collection
+              New chat
             </Button>
           )}
         </div>
@@ -105,6 +109,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Trash2 className="h-3.5 w-3.5" />
             Clear
           </Button>
+          {account}
         </div>
       </div>
     </header>

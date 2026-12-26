@@ -9,7 +9,7 @@ import {
   CSVSchemaResponse,
   CSVPreviewResponse,
 } from "@/types";
-import { apiUrl } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 
 interface DocumentInspectorModalProps {
   document: DocumentItem | null;
@@ -30,11 +30,13 @@ export const DocumentInspectorModal: React.FC<DocumentInspectorModalProps> = ({
   useEffect(() => {
     if (!document) return;
     setLoading(true);
+    const controller = new AbortController();
+    const { signal } = controller;
 
     const fetchData = async () => {
       try {
         if (document.type === "pdf") {
-          const res = await fetch(apiUrl(`/document/${document.id}/text`));
+          const res = await apiFetch(`/document/${document.id}/text`, { signal });
           if (res.ok) {
             const data: DocumentFullTextResponse = await res.json();
             setPdfData(data);
@@ -43,20 +45,21 @@ export const DocumentInspectorModal: React.FC<DocumentInspectorModalProps> = ({
         } else {
           // CSV Schema & Preview
           const [schemaRes, previewRes] = await Promise.all([
-            fetch(apiUrl(`/document/${document.id}/csv-schema`)),
-            fetch(apiUrl(`/document/${document.id}/csv-preview?limit=25`)),
+            apiFetch(`/document/${document.id}/csv-schema`, { signal }),
+            apiFetch(`/document/${document.id}/csv-preview?limit=25`, { signal }),
           ]);
           if (schemaRes.ok) setCsvSchema(await schemaRes.json());
           if (previewRes.ok) setCsvPreview(await previewRes.json());
         }
       } catch (e) {
-        console.error("Failed to inspect document:", e);
+        if (!signal.aborted) console.error("Failed to inspect document:", e);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
 
     fetchData();
+    return () => controller.abort();
   }, [document]);
 
   if (!document) return null;

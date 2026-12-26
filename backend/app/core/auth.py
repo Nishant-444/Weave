@@ -1,9 +1,11 @@
 """Who is asking: turns a request into a caller, or refuses it with 401."""
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import jwt
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, Response, status
+from fastapi.routing import APIRoute
 
 from app.core.config import get_settings
 
@@ -46,7 +48,7 @@ def verify_clerk_token(token: str) -> str:
     return claims["sub"]
 
 
-async def current_caller(request: Request) -> Caller:
+def identify(request: Request) -> Caller:
     """The signed-in user, or 401. In local mode, always LOCAL_USER_ID."""
     local_user_id = get_settings().local_user_id
     if local_user_id:
@@ -63,6 +65,29 @@ async def current_caller(request: Request) -> Caller:
         detail="Please sign in.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+async def current_caller(request: Request) -> Caller:
+    """The dependency of every endpoint. Checks each request once."""
+    if not hasattr(request.state, "caller"):
+        request.state.caller = identify(request)
+    return request.state.caller
+
+
+class CallerFirstRoute(APIRoute):
+    """Checks the caller before the body is read, which FastAPI otherwise does afterwards.
+
+    A large file can take longer to arrive than its token lasts, and a stranger's file should not be read at all.
+    """
+
+    def get_route_handler(self) -> Callable:
+        handler = super().get_route_handler()
+
+        async def check_caller_first(request: Request) -> Response:
+            await current_caller(request)
+            return await handler(request)
+
+        return check_caller_first
 
 
 def warn_if_nobody_can_sign_in() -> None:
