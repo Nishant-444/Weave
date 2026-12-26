@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from "react";
+import { ChatMessage, Citation, SavedMessage } from "@/types";
+import { apiFetch } from "@/lib/api";
+import { readEvents } from "@/lib/sse";
+
+interface Chat {
+  collectionId: string;
+  messages: ChatMessage[];
+  status: "loading" | "ready" | "failed";
+}
+
+const sqlOf = (citations: Citation[]) => citations.find((c) => c.type === "sql_query")?.sql_query || null;
+
+const fromSaved = (saved: SavedMessage): ChatMessage => ({
+  id: saved.id,
+  role: saved.role,
+  content: saved.content,
+  route: saved.route ?? undefined,
+  routeReason: saved.route_reason ?? undefined,
+  searchedFor: saved.searched_for ?? undefined,
+  citations: saved.citations,
+  sqlQuery: sqlOf(saved.citations),
+  timestamp: saved.created_at,
+});
+
+/** The saved chat of one collection. Changing the collection, or closing the page, stops its running requests. */
+export function useChat(collectionId: string | undefined) {
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const session = useRef(new AbortController()); // one for each time a chat is opened
+
+  useEffect(() => {
+    if (!collectionId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    session.current = controller;
+    setChat({ collectionId, messages: [], status: "loading" });
+
+    const load = async () => {
+      try {
+        const res = await apiFetch(`/collections/${collectionId}/messages`, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const saved: SavedMessage[] = await res.json();
+        if (!signal.aborted) setChat({ collectionId, messages: saved.map(fromSaved), status: "ready" });
+      } catch (e) {
+        if (signal.aborted) return;
+        console.error("Failed to load the chat:", e);
+        setChat({ collectionId, messages: [], status: "failed" });
+      }
+    };
+    load();
+    return () => controller.abort();
+  }, [collectionId, loadAttempt]);
+
+  // Just after a change of collection, the state still holds the previous chat
+  const current = chat && chat.collectionId === collectionId ? chat : null;
+  const messages = current?.messages ?? [];
+  const isLoading = collectionId !== undefined && (current === null || current.status === "loading");
+  const isStreaming = messages.some((msg) => msg.isStreaming);
+
+  /** Ask a question, and show the answer as it arrives. */
+  const send = async (query: string) => {
+    if (current?.status !== "ready" || isStreaming) return;
+    const { signal } = session.current;
+    const now = new Date().toISOString();
+    const answerId = crypto.randomUUID();
+
+    const updateMessages = (change: (messages: ChatMessage[]) => ChatMessage[]) => {
+      if (!signal.aborted) setChat((prev) => prev && { ...prev, messages: change(prev.messages) });
+    };
+    const updateAnswer = (change: (answer: ChatMessage) => Partial<ChatMessage>) =>
+      updateMessages((all) => all.map((msg) => (msg.id === answerId ? { ...msg, ...change(msg) } : msg)));
+
+    updateMessages((all) => [
+      ...all,
+      { id: crypto.randomUUID(), role: "user", content: query, timestamp: now },
+      { id: answerId, role: "assistant", content: "", isStreaming: true, timestamp: now },
+    ]);
+
+    try {
+      const response = await apiFetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, collection_id: collectionId }),
+        signal,
+      });
+
+      if (!response.ok) {
+        // The server explains limits (429) and failures (500) in "detail". Validation errors send a list instead.
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Chat request failed");
+      }
+
+      for await (const { event, data } of readEvents(response)) {
+        let parsed;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          continue; // Ignore non-JSON raw strings
+        }
+
+        if (event === "routing") {
+          updateAnswer(() => ({
+            route: parsed.route,
+            routeReason: parsed.reason,
+            searchedFor: parsed.standalone_query !== query ? parsed.standalone_query : undefined,
+          }));
+        } else if (event === "token") {
+          updateAnswer((answer) => ({ content: answer.content + parsed.token }));
+        } else if (event === "citations") {
+          const citations: Citation[] = parsed.citations || [];
+          updateAnswer(() => ({ citations, sqlQuery: sqlOf(citations) }));
+        } else if (event === "error") {
+          throw new Error(parsed.error || "An error occurred while generating the response.");
+        } else if (event === "done") {
+          updateAnswer(() => ({ isStreaming: false, isUnsaved: parsed.saved === false }));
+          return;
+        }
+      }
+      throw new Error("The answer was cut off. Please try again."); // it was not saved either
+    } catch (err: any) {
+      if (signal.aborted) return;
+      console.error("Chat error:", err);
+      updateAnswer(() => ({
+        content: err.message || "Unable to retrieve response.",
+        isStreaming: false,
+        isError: true,
+      }));
+    }
+  };
+
+  /** Delete every message of this chat. Throws a message to show when that fails. */
+  const clear = async () => {
+    if (current?.status !== "ready" || isStreaming) return;
+    const { signal } = session.current;
+    setChat({ ...current, status: "loading" }); // no question can be sent until this is finished
+    try {
+      const res = await apiFetch(`/collections/${current.collectionId}/messages`, { method: "DELETE", signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!signal.aborted) setChat({ ...current, messages: [], status: "ready" });
+    } catch (e) {
+      if (signal.aborted) return;
+      console.error("Failed to clear the chat:", e);
+      setChat(current);
+      throw new Error("The chat could not be cleared. Please try again.");
+    }
+  };
+
+  return {
+    messages,
+    isLoading,
+    loadFailed: current?.status === "failed",
+    reload: () => setLoadAttempt((attempt) => attempt + 1),
+    isStreaming,
+    send,
+    clear,
+  };
+}

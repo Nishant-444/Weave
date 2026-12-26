@@ -67,7 +67,20 @@ export interface ChatMessage {
   sqlQuery?: string | null;
   isStreaming?: boolean;
   isError?: boolean;
+  isUnsaved?: boolean; // the answer is complete, but the server could not save it
   timestamp: string;
+}
+
+/** A message as the server returns it. */
+export interface SavedMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  route: "semantic" | "sql" | null;
+  route_reason: string | null;
+  searched_for: string | null;
+  citations: Citation[];
+  created_at: string;
 }
 
 export interface ColumnDefinition {

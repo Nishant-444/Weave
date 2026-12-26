@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Send, Sparkles, Terminal, Code2, Bot, User, Layers, FileText, Table } from "lucide-react";
+import { Send, Sparkles, Terminal, Code2, Bot, Loader2, User, Layers, FileText, Table } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +59,9 @@ const DEMO_PROMPTS = [
 
 interface ChatPanelProps {
   messages: ChatMessage[];
+  isLoading: boolean;
+  loadFailed: boolean;
+  onReload: () => void;
   onSendMessage: (query: string) => Promise<void>;
   onOpenCitation: (citation: Citation) => void;
   isStreaming: boolean;
@@ -69,6 +72,9 @@ interface ChatPanelProps {
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   messages,
+  isLoading,
+  loadFailed,
+  onReload,
   onSendMessage,
   onOpenCitation,
   isStreaming,
@@ -211,7 +217,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     <div className="flex flex-col h-full bg-background border border-border rounded-xl shadow-sm overflow-hidden">
       {/* Chat Messages Body */}
       <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.length === 0 ? (
+        {isLoading ? (
+          <div className="flex min-h-full items-center justify-center">
+            <Loader2 aria-label="Loading messages" className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : loadFailed ? (
+          <div role="alert" className="flex min-h-full flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm">This chat could not be loaded.</p>
+            <Button variant="outline" size="sm" className="text-xs font-poppins" onClick={onReload}>
+              Try again
+            </Button>
+          </div>
+        ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center min-h-full text-center py-6 px-2 sm:py-12 sm:px-6">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground mb-3">
               <Sparkles className="h-6 w-6 text-foreground" />
@@ -364,6 +381,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       </button>
                     ))}
                   </div>
+                )}
+
+                {msg.isUnsaved && (
+                  <p role="status" className="mt-2 text-[11px] text-muted-foreground">
+                    This answer could not be saved, so it will disappear when you refresh.
+                  </p>
                 )}
               </div>
 
