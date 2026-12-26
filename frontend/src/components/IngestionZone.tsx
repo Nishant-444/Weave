@@ -8,12 +8,14 @@ interface IngestionZoneProps {
   onUploadFile: (file: File) => Promise<void>;
   activeJob: JobProgressEvent | null;
   isUploading: boolean;
+  onBlocked?: () => void; // when set, no more files can be uploaded, and this explains why
 }
 
 export const IngestionZone: React.FC<IngestionZoneProps> = ({
   onUploadFile,
   activeJob,
   isUploading,
+  onBlocked,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -30,6 +32,10 @@ export const IngestionZone: React.FC<IngestionZoneProps> = ({
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
+    if (onBlocked) {
+      onBlocked();
+      return;
+    }
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
       await onUploadFile(file);
@@ -69,7 +75,7 @@ export const IngestionZone: React.FC<IngestionZoneProps> = ({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => (onBlocked ? onBlocked() : fileInputRef.current?.click())}
           className={`flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-4 text-center cursor-pointer transition-colors ${
             isDragOver
               ? "border-primary bg-primary/5"
