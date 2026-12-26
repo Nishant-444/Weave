@@ -19,7 +19,7 @@ import {
   Insight,
   JobProgressEvent,
 } from "@/types";
-import { ApiError, apiFetch, errorFrom } from "@/lib/api";
+import { ApiError, apiFetch, errorFrom, setServerHandler } from "@/lib/api";
 import { Claim, ensureGuest, GUEST_UPLOAD_MB, GuestStatus, guestToken } from "@/lib/guest";
 import { useChat } from "@/hooks/useChat";
 import { waitForServer } from "@/lib/health";
@@ -114,6 +114,12 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
     };
   }, [connectAttempt]);
 
+  // Later: the server fell asleep while the page was open. Reads are repeated when it is back.
+  useEffect(() => {
+    setServerHandler(setServerState);
+    return () => setServerHandler(null);
+  }, []);
+
   const retryConnection = () => {
     setServerState("waking");
     setConnectAttempt((attempt) => attempt + 1);
@@ -141,9 +147,10 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
       return;
     }
     wasProcessing.current = collectionId;
+    if (!isReady) return; // every request would wait for the server
     const timer = setInterval(() => fetchDocuments(collectionId), DOCUMENTS_RELOAD_MS);
     return () => clearInterval(timer);
-  }, [isProcessing, activeCollection?.id]);
+  }, [isProcessing, activeCollection?.id, isReady]);
 
   const fetchTrial = useCallback(async () => {
     if (!isVisitor || !guestToken()) return;
@@ -329,6 +336,7 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
       }
     } catch (e) {
       console.error("Failed to delete document:", e);
+      if (e instanceof ApiError) showError(e, e.message);
     }
   };
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChatMessage, Citation, SavedMessage } from "@/types";
-import { apiFetch, errorFrom } from "@/lib/api";
+import { ApiError, apiFetch, errorFrom, NOT_SENT } from "@/lib/api";
 import { readEvents } from "@/lib/sse";
 
 interface Chat {
@@ -61,11 +61,12 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
   const isLoading = collectionId !== undefined && (current === null || current.status === "loading");
   const isStreaming = messages.some((msg) => msg.isStreaming);
 
-  /** Ask a question, and show the answer as it arrives. */
-  const send = async (query: string) => {
+  /** Ask a question, and show the answer as it arrives. Returns a message if the question was not sent. */
+  const send = async (query: string): Promise<string | undefined> => {
     if (current?.status !== "ready" || isStreaming) return;
     const { signal } = session.current;
     const now = new Date().toISOString();
+    const questionId = crypto.randomUUID();
     const answerId = crypto.randomUUID();
 
     const updateMessages = (change: (messages: ChatMessage[]) => ChatMessage[]) => {
@@ -78,7 +79,7 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
 
     updateMessages((all) => [
       ...all,
-      { id: crypto.randomUUID(), role: "user", content: query, timestamp: now },
+      { id: questionId, role: "user", content: query, timestamp: now },
       { id: answerId, role: "assistant", content: "", isStreaming: true, timestamp: now },
     ]);
 
@@ -123,6 +124,10 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
     } catch (err: any) {
       if (signal.aborted) return;
       console.error("Chat error:", err);
+      if (err.code === NOT_SENT) {
+        updateMessages((all) => all.filter((msg) => msg.id !== questionId && msg.id !== answerId));
+        return err.message;
+      }
       if (isComplete) {
         updateAnswer(() => ({ isStreaming: false, unsaved: "unknown" }));
         return;
@@ -149,7 +154,7 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
       if (signal.aborted) return;
       console.error("Failed to clear the chat:", e);
       setChat(current);
-      throw new Error("The chat could not be cleared. Please try again.");
+      throw e instanceof ApiError ? e : new Error("The chat could not be cleared. Please try again.");
     }
   };
 

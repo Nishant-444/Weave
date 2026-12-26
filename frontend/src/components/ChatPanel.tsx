@@ -62,7 +62,7 @@ interface ChatPanelProps {
   isLoading: boolean;
   loadFailed: boolean;
   onReload: () => void;
-  onSendMessage: (query: string) => Promise<void>;
+  onSendMessage: (query: string) => Promise<string | undefined>; // the reason, if it was not sent
   onOpenCitation: (citation: Citation) => void;
   isStreaming: boolean;
   collectionName: string;
@@ -89,6 +89,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onBlocked,
 }) => {
   const [inputQuery, setInputQuery] = useState("");
+  const [notSent, setNotSent] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -113,7 +114,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
     const query = inputQuery.trim();
     setInputQuery("");
-    await onSendMessage(query);
+    setNotSent(null);
+    const problem = await onSendMessage(query);
+    if (problem) {
+      setNotSent(problem);
+      setInputQuery((typed) => typed || query); // so that it does not have to be typed again
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -419,6 +425,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             {isWaitingForFile
               ? "Your file is being processed. You can ask about it as soon as it is ready."
               : `${questionsLeft} ${questionsLeft === 1 ? "question" : "questions"} left`}
+          </p>
+        )}
+        {notSent && (
+          <p role="alert" className="mb-2 px-1 text-xs text-destructive">
+            {notSent}
           </p>
         )}
         <form onSubmit={handleSubmit} className="flex gap-2 items-end">

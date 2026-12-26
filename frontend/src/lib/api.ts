@@ -1,4 +1,5 @@
 import { forgetGuestToken, guestToken } from "@/lib/guest";
+import { waitForServer } from "@/lib/health";
 
 /**
  * Dynamic API Base URL configuration.
@@ -46,6 +47,48 @@ export async function errorFrom(response: Response, fallback: string): Promise<A
   return new ApiError(typeof body?.detail === "string" ? body.detail : fallback, body?.code);
 }
 
+type ServerHandler = (state: "waking" | "ready" | "unavailable") => void;
+let onServerChange: ServerHandler | null = null;
+
+/** Set what happens when the server stops answering while the page is open, and when it is back. */
+export function setServerHandler(handler: ServerHandler | null): void {
+  onServerChange = handler;
+}
+
+export const NOT_SENT = "not_sent"; // the code of a request that got no answer
+let waking: Promise<boolean> | null = null;
+
+/** Wait for the server, once for all requests that need it. Returns whether it is back. */
+function wake(): Promise<boolean> {
+  waking ??= (async () => {
+    onServerChange?.("waking");
+    const isBack = (await waitForServer(new AbortController().signal)) !== null;
+    onServerChange?.(isBack ? "ready" : "unavailable");
+    return isBack;
+  })().finally(() => {
+    waking = null;
+  });
+  return waking;
+}
+
+/**
+ * fetch, for a server that falls asleep when nobody uses it. A read is repeated when the server is back. Anything
+ * else is not, because it may have arrived, and sending it twice could ask a question or upload a file twice.
+ */
+async function fetchAwake(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    // fetch throws a TypeError only when there was no answer
+    if (!(e instanceof TypeError) || init.signal?.aborted) throw e;
+    const back = wake();
+    if ((init.method ?? "GET") !== "GET")
+      throw new ApiError("Weave was asleep or could not be reached. Please send that again.", NOT_SENT);
+    if (!(await back) || init.signal?.aborted) throw e;
+    return fetch(url, init);
+  }
+}
+
 /**
  * fetch for the backend, with the user's sign-in token. Tokens last about a minute, so every request asks
  * Clerk for one. If the server refuses it, the request is sent once more with a new token.
@@ -60,7 +103,7 @@ export async function apiFetch(endpoint: string, init: RequestInit = {}): Promis
     const token = await getToken?.(fresh);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     if (guest) headers.set("X-Guest-Token", guest);
-    return fetch(apiUrl(endpoint), { ...init, headers });
+    return fetchAwake(apiUrl(endpoint), { ...init, headers });
   };
 
   const response = await send(false);
