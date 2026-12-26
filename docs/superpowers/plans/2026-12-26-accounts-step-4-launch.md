@@ -57,7 +57,7 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 
 **Files:** Modify `frontend/src/lib/api.ts`, `frontend/src/App.tsx`, `frontend/src/hooks/useChat.ts`
 
-- [ ] **Step 1: When a request gets no response**, show the existing waking notice and wait for `/health`. Then repeat reads automatically. Do not repeat questions, uploads or deletions: keep the typed question in the box, and say "Weave was asleep. Please send that again."
+- [ ] **Step 1: When a request gets no response**, show the existing waking notice and wait for `/health`. Then repeat reads automatically. Do not repeat questions, uploads or deletions: keep the typed question in the box, and say "Weave was asleep. Please send that again." `ChatPanel` empties the box when a question is sent, so `send` must report this failure to it. Loading a chat already has `reload` in `useChat`.
 - [ ] **Step 2: Check in the browser** by stopping the local backend with the page open, asking a question, then starting it again.
 - [ ] **Step 3: Run** `pnpm lint` and `pnpm build`, then commit `fix: recover when the server was asleep`
 
@@ -66,7 +66,7 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 **Files:** Modify `render.yaml`, `frontend/vercel.json`, `README.md`; Create `frontend/public/privacy.html`
 
 - [ ] **Step 1: `render.yaml`:** remove the demo settings, rename the service `weave-api`, and add the new limits. Mark the Clerk settings, database address, API keys and `CORS_ORIGINS` as `sync: false`.
-- [ ] **Step 2: Privacy page**, linked from the upload notice and the footer: what is stored, for how long, who receives the text (Google or Groq, Clerk, Neon, Render, Vercel), how to delete an account, and a contact address that you choose. It must match the Gemini decision above. It is a plain description, not legal advice.
+- [ ] **Step 2: Privacy page**, linked from the upload notice and the footer: what is stored (including chats, whose sources keep a short piece of a document's text after the document is deleted, until the chat is cleared), for how long, who receives the text (Google or Groq, Clerk, Neon, Render, Vercel), how to delete an account, and a contact address that you choose. It must match the Gemini decision above. It is a plain description, not legal advice.
 - [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. It must run PostgreSQL 16 or later. Repeat step 1's database role check there; the database user needs `CREATEROLE`.
 - [ ] **Step 4 (you): Google and Groq:** a new Google project and new keys for Weave only, because limits are shared by everything in a project. Check its limits in AI Studio, and adjust `AI_REQUESTS_PER_DAY` and `AI_REQUESTS_PER_MINUTE` to about 90% and 80% of them.
 - [ ] **Step 5 (you): Clerk production:** create the production instance, add its DNS records, and repeat the sign-in settings from step 1. Add a webhook for `user.deleted` to `<Render address>/webhooks/clerk`.

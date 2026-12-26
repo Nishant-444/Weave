@@ -17,7 +17,7 @@
 - The Global Constraints of step 1 apply, except the rule about pushing.
 - Question and answer are saved together once the answer is complete. Failed answers, and answers cut off by closing the page, are not saved.
 - The last 6 messages are used for follow-up questions.
-- `pnpm lint` checks no files at the moment, so `pnpm build` is the type check that counts.
+- `pnpm lint` and `pnpm build` both check the types.
 - API tests use `sign_in(self)` from `tests/helpers.py`. Add every new endpoint to `WITH_ID` in `test_ownership.py`, which then checks 401 and 404; a test fails until you do.
 
 ## Review Focus
@@ -27,6 +27,20 @@
 3. Question and answer saved at the same instant come back in the right order (Task 1).
 4. A source from a deleted document still opens with its snippet (Task 2).
 5. Clearing while an answer is arriving: the button is disabled, so the answer cannot reappear later (Task 2).
+
+## Built differently from this plan
+
+- **One statement saves both messages**, so there is no separate transaction. The order was checked on the real database, in a transaction that was rolled back.
+- **The saved messages are read before the question is counted**, so a database failure uses no question.
+- **Local mode without `history`** saves and loads like an account, so the page works there too. Only a request that brings its own `history` is not saved.
+- **`useChat` also returns `loadFailed` and `reload`.** A chat that cannot be loaded says so and offers "Try again", because an empty chat would look deleted.
+- **An answer that stops without a `done` event** is shown as an error. Before, its dots stayed on screen.
+- **Clear** is also disabled in demo mode, where the server refuses it, and while messages are loading.
+- **Switching chats while an answer is arriving** stops it, so neither the question nor the answer is saved, the same as closing the page.
+- **Opening the full document from an old source**, which the spec mentions, does not exist in the page. A source opens its snippet only.
+- **`test_query_router.py`** changed too, because it sent its own `history`.
+- **Found by the independent review, and fixed:** the save starts as soon as the answer is complete, and continues if the page is closed at that moment. It has a limit of 10 seconds. If the connection is lost after the sources arrive, the answer stays, with "The connection was lost, so this answer may not have been saved."
+- **Found by the review, and left as they are:** the "not saved" note does not say that follow-up questions ignore that answer; an empty answer from the AI shows an empty bubble with the "not saved" note.
 
 ---
 
@@ -43,8 +57,8 @@
 - `GET /collections/{id}/messages` and `DELETE /collections/{id}/messages` (204)
 - The `done` event gains `saved: bool`
 
-- [ ] **Step 1: Schema.** Table `messages` as in the spec, plus `position BIGINT GENERATED ALWAYS AS IDENTITY`. Both messages of a pair have the same `created_at`, so only `position` gives their order. `collection_id` references `collections` with `ON DELETE CASCADE`. Index `(collection_id, owner_id, position)`.
-- [ ] **Step 2: Tests:**
+- [x] **Step 1: Schema.** Table `messages` as in the spec, plus `position BIGINT GENERATED ALWAYS AS IDENTITY`. Both messages of a pair have the same `created_at`, so only `position` gives their order. `collection_id` references `collections` with `ON DELETE CASCADE`. Index `(collection_id, owner_id, position)`.
+- [x] **Step 2: Tests:**
   - `test_finished_answer_is_saved_with_its_question`: one transaction, question first; only the cited sources are stored
   - `test_failed_answer_is_not_saved`, `test_empty_answer_is_not_saved`, and `test_closed_page_saves_nothing`: closing the event stream after the first token saves nothing
   - `test_save_failure_still_finishes_the_answer`: the events end with `citations`, then `done` with `saved: false`, and the error is logged
@@ -53,9 +67,9 @@
   - `test_messages_are_read_by_collection_and_owner`: both are parameters of the load, history and clear queries
   - `test_someone_elses_chat_returns_404`, for `GET` and `DELETE`
   - `test_messages_are_ordered_by_position`
-- [ ] **Step 3: Implement.** Save after the last token and before `done`. `searched_for` is stored only when it differs from the question.
-- [ ] **Step 4: Run all backend tests.** Expected: `OK`.
-- [ ] **Step 5: Commit** `feat: save chats`
+- [x] **Step 3: Implement.** Save after the last token and before `done`. `searched_for` is stored only when it differs from the question.
+- [x] **Step 4: Run all backend tests.** Expected: `OK`.
+- [x] **Step 5: Commit** `feat: save chats`
 
 ### Task 2: Show saved chats
 
@@ -63,12 +77,12 @@
 
 **Interfaces:** Produces `useChat(collectionId: string | undefined)`, returning `{ messages, isLoading, isStreaming, send(query: string), clear() }`
 
-- [ ] **Step 1: Move all chat code** from `App.tsx` into `useChat`, with no change in behaviour. Keep stopping requests when the app closes (`lifetime` in `App.tsx`), so that nothing continues after signing out. Run `pnpm build`.
-- [ ] **Step 2: Load messages** when the collection changes. Cancel the previous request, and ignore a response for a collection that is no longer open. Show a loading state, so that a saved chat does not first look empty.
-- [ ] **Step 3: Stop sending `history`.**
-- [ ] **Step 4: Clear** asks "Delete all messages in this chat? Your documents are kept.", then calls the server. It is disabled while an answer is arriving and when there are no messages.
-- [ ] **Step 5: When `saved` is false**, show under the answer: "This answer could not be saved, so it will disappear when you refresh."
-- [ ] **Step 6: Run** `pnpm lint` and `pnpm build`. Expected: no errors.
-- [ ] **Step 7: Check in the browser:** ask a PDF and a CSV question, then refresh: text, route, sources and SQL look the same. A follow-up works after a refresh. Switch chats quickly. Delete a document, then open an old source that cites it. Clear, then refresh. Open the same chat in a second browser.
-- [ ] **Step 8: Run the evaluation** in local mode, as in step 1. Expected: 25/25.
-- [ ] **Step 9: Update the README** endpoint list and tables. Commit `feat: show saved chats`
+- [x] **Step 1: Move all chat code** from `App.tsx` into `useChat`, with no change in behaviour. Keep stopping requests when the app closes (`lifetime` in `App.tsx`), so that nothing continues after signing out. Run `pnpm build`.
+- [x] **Step 2: Load messages** when the collection changes. Cancel the previous request, and ignore a response for a collection that is no longer open. Show a loading state, so that a saved chat does not first look empty.
+- [x] **Step 3: Stop sending `history`.**
+- [x] **Step 4: Clear** asks "Delete all messages in this chat? Your documents are kept.", then calls the server. It is disabled while an answer is arriving and when there are no messages.
+- [x] **Step 5: When `saved` is false**, show under the answer: "This answer could not be saved, so it will disappear when you refresh."
+- [x] **Step 6: Run** `pnpm lint` and `pnpm build`. Expected: no errors.
+- [x] **Step 7: Check in the browser:** ask a PDF and a CSV question, then refresh: text, route, sources and SQL look the same. A follow-up works after a refresh. Switch chats quickly. Delete a document, then open an old source that cites it. Clear, then refresh. Open the same chat in a second browser. (A second tab was used, not a second browser. "Not saved" and failed requests were simulated in the page.)
+- [x] **Step 8: Run the evaluation** in local mode, as in step 1. Expected: 25/25.
+- [x] **Step 9: Update the README** endpoint list and tables. Commit `feat: show saved chats`
