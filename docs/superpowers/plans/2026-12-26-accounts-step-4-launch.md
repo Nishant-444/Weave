@@ -12,6 +12,28 @@
 
 **Needs:** steps 1 to 3 finished. Steps marked **(you)** need your accounts, money or a decision.
 
+## Changes after building step 3
+
+- **Finish first:** the sign-up check in step 3 (Task 6, step 3).
+- **`delete_collection_data`** is in `app/db/deletion.py` and needs a transaction.
+- **Data of a deleted account (Task 1)** is also in these places: `messages` with their `owner_id` (their questions about the sample), `usage_counts` with the keys `questions:<id>`, `returned:<id>` and `uploads:<id>`, and `guests.claimed_by`.
+- **`OPEN_PATHS`** in `tests/test_ownership.py` now holds `(method, path)` pairs.
+- **The size limit** in `core/body_limit.py` also applies to the webhook: 1 MB.
+- **`apiFetch`** now handles an expired trial for every request. Failed requests become an `ApiError` with the server's `code`, through `errorFrom`. Moving a trial already waits for a sleeping server (Task 2).
+- **`render.yaml`** still has the demo settings, which the backend no longer knows. The new limits to add are listed in the README under "Guest trial and limits".
+- **Two servers at once (Task 3):** starting a server marks every unfinished file as failed, also one that the old server is still processing during a deploy. The old one can then mark it as completed although its data is gone. Fix this before launch: complete a document only `WHERE status = 'processing'`, and treat no updated row as a failure. Run `load_sample` while no server is starting.
+
+### Known problems to fix before launch
+
+Found by the review of step 3, and not fixed there:
+
+- [ ] A repeated claim, after the first one's reply was lost, opens the sample instead of the moved chat. The chat is still in the list.
+- [ ] A trial that expires while someone signs up is not explained.
+- [ ] "Your trial has expired" shows again after a new trial with the sample and then New chat.
+- [ ] When the database cannot be reached at startup, unfinished files stay "processing" until the next restart.
+- [ ] An empty AI answer uses up a question.
+- [ ] Two servers at once, as above.
+
 ## Global Constraints
 
 - The Global Constraints of step 1 apply, except the rule about pushing.
