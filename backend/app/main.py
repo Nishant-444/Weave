@@ -11,6 +11,7 @@ Production-grade multi-tenant Retrieval-Augmented Generation (RAG) system:
 """
 
 
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 from typing import AsyncGenerator
@@ -23,6 +24,8 @@ from app.core.auth import warn_about_sign_in
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.demo import DemoModeMiddleware
+from app.core.errors import Refused
+from app.core.guests import clean_up_hourly
 from app.core.usage import LimitReached
 from app.db.schema import init_schema
 from app.services.ingest_queue import fail_interrupted_documents
@@ -44,16 +47,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.warning(f"Schema initialization deferred or failed: {e}")
 
     # pre-run embedding model in background thread
-    import asyncio
     from app.services.embedding import embedding_service
     app.state.embedding_load_task = asyncio.create_task(
         asyncio.to_thread(embedding_service.load_model)
     )
 
+    clean_up_task = asyncio.create_task(clean_up_hourly())
+
     # everything before "yield" runs when the server starts up
     yield
 
     # everything after "yield" runs when the server shuts down
+    clean_up_task.cancel()
     await db.disconnect()
 
 
@@ -83,6 +88,11 @@ app.add_middleware(
 @app.exception_handler(LimitReached)
 async def limit_reached(request: Request, exc: LimitReached) -> JSONResponse:
     return JSONResponse({"detail": exc.message, "code": exc.code}, status_code=429)
+
+
+@app.exception_handler(Refused)
+async def refused(request: Request, exc: Refused) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail, "code": exc.code}, status_code=exc.status_code, headers=exc.headers)
 
 
 # include all api routes (both root and /api prefixes for client/proxy compatibility)

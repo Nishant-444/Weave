@@ -2,12 +2,15 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 
 import jwt
 from fastapi import HTTPException, Request, Response, status
 from fastapi.routing import APIRoute
 
 from app.core.config import get_settings
+from app.core.errors import Refused
+from app.core.guests import find_guest
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -22,6 +25,10 @@ class InvalidToken(Exception):
 class Caller:
     owner_id: str
     is_guest: bool = False
+
+    @property
+    def guest_id(self) -> UUID:
+        return UUID(self.owner_id.removeprefix("guest_"))
 
 
 def verify_clerk_token(token: str) -> str:
@@ -49,29 +56,44 @@ def verify_clerk_token(token: str) -> str:
     return claims["sub"]
 
 
-def identify(request: Request) -> Caller:
-    """The signed-in user, or 401. In local mode, always LOCAL_USER_ID."""
-    local_user_id = get_settings().local_user_id
-    if local_user_id:
-        return Caller(local_user_id)
-
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() == "bearer" and token.strip():
-        try:
-            return Caller(verify_clerk_token(token.strip()))
-        except InvalidToken as e:
-            logger.warning(f"Refused a sign-in token: {e}")
-    raise HTTPException(
+def sign_in_required() -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Please sign in.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
 
+async def identify(request: Request) -> Caller:
+    """The signed-in user or the guest, or 401. In local mode, always LOCAL_USER_ID."""
+    local_user_id = get_settings().local_user_id
+    if local_user_id:
+        return Caller(local_user_id)
+
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        try:
+            return Caller(verify_clerk_token(token.strip()))
+        except InvalidToken as e:
+            logger.warning(f"Refused a sign-in token: {e}")
+
+    guest_token = request.headers.get("x-guest-token")
+    # Someone whose sign-in is refused must not silently continue as a guest
+    if guest_token and not authorization:
+        owner_id = await find_guest(guest_token)
+        if owner_id:
+            return Caller(owner_id, is_guest=True)
+        # Expired guests are deleted, so an unknown token is almost always an expired one
+        raise Refused(401, "Your trial has expired and its file is no longer available.", "guest_expired",
+                      {"WWW-Authenticate": "Bearer"})
+    raise sign_in_required()
+
+
 async def current_caller(request: Request) -> Caller:
     """The dependency of every endpoint. Checks each request once."""
     if not hasattr(request.state, "caller"):
-        request.state.caller = identify(request)
+        request.state.caller = await identify(request)
     return request.state.caller
 
 
@@ -85,10 +107,13 @@ class CallerFirstRoute(APIRoute):
         handler = super().get_route_handler()
 
         async def check_caller_first(request: Request) -> Response:
-            await current_caller(request)
+            await self.before_body(request, await current_caller(request))
             return await handler(request)
 
         return check_caller_first
+
+    async def before_body(self, request: Request, caller: Caller) -> None:
+        """For other checks that do not need the body."""
 
 
 def warn_about_sign_in() -> None:

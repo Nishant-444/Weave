@@ -9,7 +9,7 @@ from typing import Optional
 from uuid import UUID
 
 from app.core.database import db
-from app.core.usage import LimitReached
+from app.core.usage import RETURN_GUEST_UPLOAD_SQL, LimitReached
 from app.services.job_manager import job_manager
 
 logger = logging.getLogger("uvicorn.error")
@@ -72,11 +72,24 @@ class IngestQueue:
 ingest_queue = IngestQueue()
 
 
+async def insert_document(conn, collection_id: UUID, filename: str, doc_type: str, file_size: int) -> UUID:
+    row = await conn.fetchrow(
+        """
+        INSERT INTO documents (collection_id, filename, type, status, file_size)
+        VALUES ($1, $2, $3, 'processing', $4)
+        RETURNING id;
+        """,
+        collection_id, filename, doc_type, file_size,
+    )
+    return row["id"]
+
+
 async def fail_document(document_id: str, job_id: str, error: Exception) -> None:
     """Log what went wrong, and show people only errors that Weave wrote for them."""
     logger.error(f"Error ingesting document {document_id}: {error!r}", exc_info=error)
     message = str(error) if isinstance(error, IngestError) else UNEXPECTED_ERROR
     try:
+        await db.execute(RETURN_GUEST_UPLOAD_SQL, UUID(document_id))
         await db.execute(
             "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;", message, UUID(document_id),
         )
@@ -98,6 +111,7 @@ async def fail_interrupted_documents() -> int:
                     # Before it is registered, nothing else would remove this table
                     await conn.execute(f'DROP TABLE IF EXISTS "csv_doc_{document["id"].hex}";')
                     await conn.execute("DELETE FROM csv_tables WHERE document_id = $1;", document["id"])
+                await conn.execute(RETURN_GUEST_UPLOAD_SQL, document["id"])
                 await conn.execute(
                     "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;", RESTART_ERROR, document["id"])
             count += 1

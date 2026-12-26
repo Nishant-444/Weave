@@ -34,6 +34,12 @@ class JobManager:
         """False for an unknown job too."""
         return self.owners.get(job_id) == owner_id
 
+    def change_owner(self, old: str, new: str) -> None:
+        """After a guest signs up, their upload's progress belongs to the account."""
+        for job_id, owner_id in self.owners.items():
+            if owner_id == old:
+                self.owners[job_id] = new
+
     async def emit_event(
         self,
         job_id: str,

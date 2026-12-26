@@ -20,7 +20,10 @@ from tests.helpers import OTHER, OWNER, fake_transaction, sign_in
 
 COLLECTION = "11111111-1111-1111-1111-111111111111"
 DOCUMENT = "22222222-2222-2222-2222-222222222222"
-OPEN_PATHS = {"/", "/health", "/api/health"}
+# What works without signing in
+OPEN_PATHS = {
+    ("GET", "/"), ("GET", "/health"), ("GET", "/api/health"), ("POST", "/guest"), ("POST", "/api/guest"),
+}
 CSV = {"file": ("f.csv", b"x\n1\n")}
 
 # Every endpoint that needs an ID, with a complete request
@@ -38,7 +41,10 @@ WITH_ID = [
     ("GET", f"/document/{DOCUMENT}/csv-preview", {}),
     ("DELETE", f"/document/{DOCUMENT}", {}),
 ]
-WITHOUT_ID = [("GET", "/collections", {}), ("POST", "/collections", {"json": {"name": "New"}})]
+WITHOUT_ID = [
+    ("GET", "/collections", {}), ("POST", "/collections", {"json": {"name": "New"}}),
+    ("GET", "/guest", {}), ("POST", "/guest/claim", {}),
+]
 
 
 def api_routes():
@@ -63,6 +69,7 @@ class OwnershipCase(unittest.TestCase):
             return {
                 "id": args[0], "collection_id": UUID(COLLECTION), "name": "Sales", "description": None,
                 "created_at": datetime.now(timezone.utc), "filename": "f.csv", "type": "csv", "total_pages": 1,
+                "is_sample": False,
             }
 
         self.fetch_one = AsyncMock(side_effect=fetch_one)
@@ -97,16 +104,16 @@ class SignedOutTests(OwnershipCase):
         self.assertIn("/chat", paths)
         self.assertIn("/api/chat", paths)
         for route in api_routes():
-            if route.path not in OPEN_PATHS:
-                with self.subTest(route.path, methods=route.methods):
-                    self.assertTrue(depends_on(route.dependant, current_caller))
+            is_open = {(method, route.path) for method in route.methods} <= OPEN_PATHS
+            with self.subTest(route.path, methods=route.methods):
+                self.assertIs(depends_on(route.dependant, current_caller), not is_open)
 
     def test_requests_below_cover_every_route(self):
         tested = {(method, path.split("?")[0]) for method, path, _ in WITH_ID + WITHOUT_ID}
         tested.add(("GET", "/ingest/progress/{job_id}"))
         routes = {(m, r.path) for r in api_routes() for m in r.methods}
         for method, path in routes:
-            if path in OPEN_PATHS or path.startswith("/api/"):
+            if (method, path) in OPEN_PATHS or path.startswith("/api/"):
                 continue
             with self.subTest(method=method, path=path):
                 filled = path.replace("{collection_id}", COLLECTION).replace("{document_id}", DOCUMENT)
@@ -140,7 +147,7 @@ class SlowUploadTests(unittest.IsolatedAsyncioTestCase):
         async def send(message):
             sent.append(message)
 
-        def check(request):
+        async def check(request):
             order.append("caller")
             return identify()
 

@@ -37,6 +37,27 @@ ON CONFLICT (day, key) DO UPDATE SET count = usage_counts.count + 1;
 
 TODAY_SQL = f"SELECT key, count FROM usage_counts WHERE day = {TODAY} AND key = ANY($1::text[]);"
 
+# A guest has the same limits for the whole trial. An expired or claimed guest can use nothing.
+UPLOADS_PER_GUEST = 1
+GUEST_CLAIM = """
+UPDATE guests SET {column} = {column} + 1
+WHERE id = $1 AND ($2::int = 0 OR {column} < $2) AND expires_at > NOW() AND claimed_by IS NULL
+RETURNING {column};
+"""
+CLAIM_GUEST_QUESTION_SQL = GUEST_CLAIM.format(column="questions_used")
+CLAIM_GUEST_UPLOAD_SQL = GUEST_CLAIM.format(column="uploads_used")
+UPLOADS_USED_SQL = "SELECT uploads_used FROM guests WHERE id = $1;"
+RETURN_GUEST_QUESTION_SQL = (
+    "UPDATE guests SET questions_used = questions_used - 1 WHERE id = $1 AND questions_used > 0;")
+
+# By document, so that a guest who deletes a file while it is processed does not get another upload
+RETURN_GUEST_UPLOAD_SQL = """
+UPDATE guests SET uploads_used = uploads_used - 1
+FROM documents d JOIN collections c ON c.id = d.collection_id
+WHERE d.id = $1 AND c.owner_id = 'guest_' || guests.id::text AND uploads_used > 0;
+"""
+
+SIGN_UP_TO_UPLOAD = "Sign up free to upload more files."
 AI_MESSAGE = "Weave has reached its AI limit for now. Please try again later."
 
 recent_requests: deque[float] = deque()  # when each AI request of the last minute was sent
@@ -94,6 +115,11 @@ async def check_ai_requests(caller: "Caller") -> None:
 async def claim_question(caller: "Caller") -> None:
     """Count one question, or raise LimitReached."""
     await check_ai_requests(caller)
+    if caller.is_guest:
+        limit = get_settings().questions_per_guest
+        if await db.fetch_val(CLAIM_GUEST_QUESTION_SQL, caller.guest_id, limit) is None:
+            raise LimitReached("guest_questions", "Sign up free to keep this chat and ask more.")
+        return
     limit = get_settings().questions_per_user_day
     if limit and await db.fetch_val(CLAIM_SQL, f"questions:{caller.owner_id}", limit) is None:
         raise LimitReached(
@@ -105,6 +131,28 @@ async def claim_question(caller: "Caller") -> None:
 async def return_question(caller: "Caller") -> None:
     """Give back a question that Weave or the AI provider could not answer. Never fails."""
     try:
-        await db.execute(RETURN_SQL, f"questions:{caller.owner_id}")
+        if caller.is_guest:
+            await db.execute(RETURN_GUEST_QUESTION_SQL, caller.guest_id)
+        else:
+            await db.execute(RETURN_SQL, f"questions:{caller.owner_id}")
     except Exception as e:
         logger.error(f"Could not give a question back: {e!r}")
+
+
+async def check_guest_upload(caller: "Caller") -> None:
+    """Refuse a second upload before its file is read. Only claim_guest_upload is safe from parallel requests."""
+    if (await db.fetch_val(UPLOADS_USED_SQL, caller.guest_id) or 0) >= UPLOADS_PER_GUEST:
+        raise LimitReached("guest_upload", SIGN_UP_TO_UPLOAD)
+
+
+async def claim_guest_upload(conn, caller: "Caller") -> None:
+    """Count a guest's upload in the transaction that creates the document, so that a failure there undoes it."""
+    if await conn.fetchval(CLAIM_GUEST_UPLOAD_SQL, caller.guest_id, UPLOADS_PER_GUEST) is None:
+        raise LimitReached("guest_upload", SIGN_UP_TO_UPLOAD)
+    limit = get_settings().guest_uploads_per_day
+    if limit and await conn.fetchval(CLAIM_SQL, "guest_uploads", limit) is None:
+        raise LimitReached(
+            "guest_upload",
+            "Today's uploads without an account are used up. Sign up free to upload now, or try again after "
+            "midnight Pacific time.",
+        )

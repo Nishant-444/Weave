@@ -75,6 +75,10 @@ class CallerTests(unittest.IsolatedAsyncioTestCase):
         self.use(**CLERK)
         self.assertEqual(await self.caller(f"Bearer {token()}"), auth.Caller("user_a"))
 
+    async def test_user_is_not_a_guest(self):
+        self.use(**CLERK)
+        self.assertIs((await self.caller(f"Bearer {token()}")).is_guest, False)
+
     async def test_missing_azp_is_accepted(self):
         self.use(**CLERK)
         self.assertEqual(await self.caller(f"Bearer {token(azp=None)}"), auth.Caller("user_a"))
