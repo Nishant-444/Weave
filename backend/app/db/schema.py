@@ -109,7 +109,22 @@ CREATE TABLE IF NOT EXISTS usage_daily (
     chat_requests INT NOT NULL
 );
 
--- 9. Indexes for performance
+-- 9. Saved chats. A question and its answer have the same created_at, so only position gives their order.
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    position BIGINT GENERATED ALWAYS AS IDENTITY,
+    collection_id UUID NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL,
+    role TEXT NOT NULL, -- 'user' or 'assistant'
+    content TEXT NOT NULL,
+    route TEXT, -- 'semantic' or 'sql'
+    route_reason TEXT,
+    searched_for TEXT,
+    citations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 10. Indexes for performance
 
 CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_id);
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
@@ -120,8 +135,9 @@ CREATE INDEX IF NOT EXISTS idx_csv_tables_doc ON csv_tables(document_id);
 CREATE INDEX IF NOT EXISTS idx_csv_tables_col ON csv_tables(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_col ON insights(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_doc ON insights(document_id);
+CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(collection_id, owner_id, position);
 
--- 10. HNSW Cosine vector index on chunks
+-- 11. HNSW Cosine vector index on chunks
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw 
 ON chunks USING hnsw (embedding vector_cosine_ops);
 """

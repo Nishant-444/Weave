@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
+from uuid import UUID
 from pydantic import BaseModel, Field
 
 
@@ -10,7 +12,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000, description="User question or query")
     collection_id: str = Field(..., description="Collection UUID")
-    history: Optional[List[ChatMessage]] = Field(default=None, max_length=6, description="Previous conversation messages for multi-turn context")
+    history: Optional[List[ChatMessage]] = Field(default=None, max_length=6, description="Earlier messages, used only with LOCAL_USER_ID. Otherwise the saved chat is used.")
 
 
 class Citation(BaseModel):
@@ -29,6 +31,17 @@ class RoutingDecision(BaseModel):
     reason: str
     standalone_query: str = Field(..., description="The question to answer, with follow-ups rewritten to stand alone")
     target_tables: List[str] = Field(default_factory=list)
+
+
+class SavedMessage(BaseModel):
+    id: UUID
+    role: Literal["user", "assistant"]
+    content: str
+    route: Optional[Literal["semantic", "sql"]] = None
+    route_reason: Optional[str] = None
+    searched_for: Optional[str] = Field(default=None, description="The rewritten question, when it differs from what was typed")
+    citations: List[Citation] = Field(default_factory=list)
+    created_at: datetime
 
 
 class ChatStreamEvent(BaseModel):

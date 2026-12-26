@@ -27,6 +27,8 @@ CSV = {"file": ("f.csv", b"x\n1\n")}
 WITH_ID = [
     ("GET", f"/collections/{COLLECTION}", {}),
     ("DELETE", f"/collections/{COLLECTION}", {}),
+    ("GET", f"/collections/{COLLECTION}/messages", {}),
+    ("DELETE", f"/collections/{COLLECTION}/messages", {}),
     ("GET", f"/documents?collection_id={COLLECTION}", {}),
     ("GET", f"/insights?collection_id={COLLECTION}", {}),
     ("POST", "/upload", {"data": {"collection_id": COLLECTION}, "files": CSV}),

@@ -30,6 +30,7 @@ class UsageTests(unittest.TestCase):
         self.client = TestClient(app, raise_server_exceptions=False)
         sign_in(self)
         self.get_collection = self.patch(chat, "get_collection", AsyncMock(return_value={"id": UUID(COLLECTION_ID)}))
+        self.recent_history = self.patch(chat, "recent_history", AsyncMock(return_value=[]))
         usage.recent_requests.clear()
         self.addCleanup(usage.recent_requests.clear)
         decision = RoutingDecision(route="semantic", reason="test", standalone_query="test?")
@@ -98,7 +99,10 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(self.ask(history=[message] * 7).status_code, 422)
 
     def test_failures_before_streaming_hide_the_details(self):
-        failures = {"ownership": self.get_collection, "counting": self.fetch_val, "routing": self.route_query}
+        failures = {
+            "ownership": self.get_collection, "history": self.recent_history,
+            "counting": self.fetch_val, "routing": self.route_query,
+        }
         for name, mock in failures.items():
             with self.subTest(name), self.assertLogs("uvicorn.error", level="ERROR") as logs:
                 mock.side_effect = RuntimeError("db.internal refused")
