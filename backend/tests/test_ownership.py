@@ -10,7 +10,7 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.api import chat, ingest
-from app.core import ownership
+from app.core import auth, ownership
 from app.core.auth import current_caller
 from app.core.config import get_settings
 from app.core.database import db
@@ -120,6 +120,48 @@ class SignedOutTests(OwnershipCase):
                     self.assertEqual(response.json()["detail"], "Please sign in.")
         self.assert_untouched()
         self.fetch_one.assert_not_called()
+
+
+class SlowUploadTests(unittest.IsolatedAsyncioTestCase):
+    """A token lasts 60 seconds, and a large file can take longer than that to arrive."""
+
+    async def upload(self, identify):
+        """Send an upload, and return the status and the order of what the server did."""
+        order, sent = [], []
+        body = (b'--x\r\nContent-Disposition: form-data; name="collection_id"\r\n\r\n' + b"nope\r\n--x\r\n"
+                b'Content-Disposition: form-data; name="file"; filename="f.csv"\r\n\r\nx\r\n--x--\r\n')
+
+        async def receive():
+            order.append("body")
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        def check(request):
+            order.append("caller")
+            return identify()
+
+        scope = {
+            "type": "http", "method": "POST", "path": "/upload", "raw_path": b"/upload", "query_string": b"",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=x"), (b"content-length", b"%d" % len(body))],
+            "http_version": "1.1", "scheme": "http", "server": ("test", 80), "client": ("test", 1), "root_path": "",
+        }
+        with patch.object(auth, "identify", check):
+            await app(scope, receive, send)
+        return sent[0]["status"], order
+
+    async def test_caller_is_checked_once_before_the_file_arrives(self):
+        status, order = await self.upload(lambda: OWNER)
+        self.assertEqual(status, 400)  # the malformed collection ID, so the request was read in full
+        self.assertEqual(order[0], "caller")
+        self.assertEqual(order.count("caller"), 1)
+
+    async def test_a_strangers_file_is_never_read(self):
+        def refuse():
+            raise HTTPException(status_code=401)
+
+        self.assertEqual(await self.upload(refuse), (401, ["caller"]))
 
 
 class OtherOwnerTests(OwnershipCase):

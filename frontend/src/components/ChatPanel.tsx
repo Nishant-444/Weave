@@ -63,7 +63,7 @@ interface ChatPanelProps {
   onOpenCitation: (citation: Citation) => void;
   isStreaming: boolean;
   collectionName: string;
-  isReady: boolean; // the server is awake and a collection is open
+  isReady: boolean; // the server is awake and a chat is open
   demoMode: boolean;
 }
 
@@ -386,7 +386,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               value={inputQuery}
               onChange={(e) => setInputQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={`Ask Weave anything about documents in '${collectionName}'... (Press Enter to send)`}
+              placeholder={`Ask Weave anything about ${collectionName ? `documents in '${collectionName}'` : "your documents"}... (Press Enter to send)`}
               className="min-h-[44px] max-h-32 resize-none text-xs pr-10 py-2.5 bg-background border-border shadow-xs focus-visible:ring-1"
               rows={1}
               maxLength={MAX_QUESTION_LENGTH}

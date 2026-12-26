@@ -39,14 +39,14 @@ export const DocumentList: React.FC<DocumentListProps> = ({
           </Badge>
         </div>
         <CardDescription className="text-xs">
-          Documents isolated within active collection.
+          Answers in this chat use only these documents.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="px-4 pb-4 flex-1 overflow-y-auto max-h-[380px] space-y-2">
         {documents.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-            <p className="text-xs font-medium">No documents in this collection.</p>
+            <p className="text-xs font-medium">No documents in this chat.</p>
             {canEdit && <p className="text-[11px] mt-0.5">Upload a PDF or CSV above to begin.</p>}
           </div>
         ) : (

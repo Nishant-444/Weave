@@ -1,9 +1,9 @@
 """Shared by the API tests."""
 from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
-from app.core.auth import Caller, current_caller
-from app.main import app
+from app.core import auth
+from app.core.auth import Caller
 
 OWNER = Caller("user_a")
 OTHER = Caller("user_b")
@@ -11,8 +11,9 @@ OTHER = Caller("user_b")
 
 def sign_in(test, caller=OWNER):
     """Make every request of this test come from caller."""
-    app.dependency_overrides[current_caller] = lambda: caller
-    test.addCleanup(app.dependency_overrides.pop, current_caller, None)
+    patcher = patch.object(auth, "identify", lambda request: caller)
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 def fake_transaction(**results):
