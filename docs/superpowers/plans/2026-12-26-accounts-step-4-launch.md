@@ -14,7 +14,6 @@
 
 ## Changes after building step 3
 
-- **Finish first:** the sign-up check in step 3 (Task 6, step 3).
 - **`delete_collection_data`** is in `app/db/deletion.py` and needs a transaction.
 - **Data of a deleted account (Task 1)** is also in these places: `messages` with their `owner_id` (their questions about the sample), `usage_counts` with the keys `questions:<id>`, `returned:<id>` and `uploads:<id>`, and `guests.claimed_by`.
 - **`OPEN_PATHS`** in `tests/test_ownership.py` now holds `(method, path)` pairs.
@@ -98,7 +97,7 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 
 ### Task 4: Check the live site
 
-- [ ] **Step 1: The full path** on a phone and a computer: guest upload, 3 questions, sign up with the emailed code, chat kept, password reset, sign out.
+- [ ] **Step 1: The full path** on a phone and a computer: guest upload, 3 questions, sign up with the emailed code, chat kept, password reset, sign out. Also sign in after asking a question in the sample, and while a large PDF is still processing.
 - [ ] **Step 2: Privacy between people:** repeat step 1's two-account check against the live address.
 - [ ] **Step 3: Speed and memory:** a 5 MB PDF, a 50-page scanned PDF, and a 5,000-row CSV. Record the times and peak memory. Memory must stay under 512 MB. If processing takes over 3 minutes, or answers over 20 seconds, lower the guest limits or choose a paid server.
 - [ ] **Step 4: Sleep:** leave the page open for 20 minutes, then ask a question.

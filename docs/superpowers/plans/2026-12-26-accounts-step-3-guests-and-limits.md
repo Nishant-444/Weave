@@ -78,8 +78,7 @@
 
 - **"Local database"** is the development database on Neon.
 - **The evaluation gave 24/25, not 25/25.** For "And in the quarter after that?" the AI wrote `quarter > '2024-Q2'`, which adds up every later quarter. The code that writes the SQL did not change in this step, and the three complete runs before gave 25/25.
-- **Phone width** was checked in a 390-pixel frame, not on a phone.
-- **Signing up itself (Task 6, step 3) is still to be checked**, because it needs a person's email and password.
+- **Phone width** was checked in a 390-pixel frame, not on a phone. Nishant checked signing up by hand, and a trial's file and chat moved to the account. By the server log, two cases were not reached: no question was asked in the sample before signing in, and the PDF had finished processing before the sign-in. That questions about the sample move was checked on the real database. Signing in during processing was not checked.
 
 ## Decisions made while planning
 
@@ -191,7 +190,7 @@
 
 - [x] **Step 1: Load the sample** into the local database. It uses 1 AI request.
 - [x] **Step 2: Parallel requests:** a short script sends 5 questions at once for a guest with 1 left. Expected: one answer and four 429s. Do the same for uploads.
-- [ ] **Step 3: Full visitor path at phone width:** upload, 3 questions, sign up, and find the chat and file in the account. Repeat with the sample, and with sign-up while the file is processing.
+- [x] **Step 3: Full visitor path at phone width:** upload, 3 questions, sign up, and find the chat and file in the account. Repeat with the sample, and with sign-up while the file is processing.
 - [x] **Step 4: Expiry:** set a test guest's `expires_at` to the past and restart. Its chat, CSV table and role must be gone from the database.
 - [x] **Step 5: Run the evaluation** in local mode with the limits set to 0. Expected: 25/25.
 - [x] **Step 6: Update the README** and commit `docs: describe the guest trial and limits`
