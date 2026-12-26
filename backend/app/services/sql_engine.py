@@ -21,7 +21,7 @@ def extract_sql(raw: str) -> str:
 
 async def stream_sql_aggregation(
     query: str,
-    collection_id: str,
+    collection_id: UUID,
 ) -> Tuple[AsyncGenerator[str, None], List[Citation]]:
     """
     Execute SQL Aggregation Path (PRD Section 3.3):
@@ -31,17 +31,6 @@ async def stream_sql_aggregation(
     4. Stream explanation using real computed numbers (no hallucinated math).
     5. Attach one deterministic citation per CSV table queried.
     """
-    try:
-        col_uuid = UUID(collection_id)
-    except ValueError:
-        col_row = await db.fetch_one("SELECT id FROM collections WHERE LOWER(name) = LOWER($1);", collection_id)
-        col_uuid = col_row["id"] if col_row else None
-
-    if not col_uuid:
-        async def empty_stream():
-            yield "Collection not found. Please select a valid collection."
-        return empty_stream(), []
-
     # 1. Fetch available CSV tables
     table_rows = await db.fetch_all(
         """
@@ -55,7 +44,7 @@ async def stream_sql_aggregation(
         WHERE t.collection_id = $1
         ORDER BY t.created_at;
         """,
-        col_uuid,
+        collection_id,
     )
 
     if not table_rows:
@@ -101,7 +90,7 @@ User Question:
 """
 
     allowed_tables = {r["table_name"] for r in table_rows}
-    role = role_name(col_uuid)
+    role = role_name(collection_id)
     raw_sql = await generate_llm_text(sql_prompt)
     clean_sql, used_tables = guard_select(extract_sql(raw_sql), allowed_tables)
     logger.info(f"Generated SQL for query '{query}':\n{clean_sql}")

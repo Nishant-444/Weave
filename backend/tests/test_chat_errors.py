@@ -2,12 +2,21 @@
 import json
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 from app.api import chat
 from app.models.chat import ChatRequest, Citation, RoutingDecision
+from tests.helpers import OWNER
+
+COLLECTION_ID = "11111111-1111-1111-1111-111111111111"
 
 
 class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        patcher = patch.object(chat, "get_collection", AsyncMock(return_value={"id": UUID(COLLECTION_ID)}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def events_when_engine_fails(self, route, engine):
         decision = RoutingDecision(route=route, reason="test", standalone_query="test?")
         with (
@@ -15,7 +24,7 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
             patch.object(chat, engine, AsyncMock(side_effect=RuntimeError("engine down"))),
             self.assertLogs("uvicorn.error", level="ERROR") as logs,
         ):
-            response = await chat.chat_endpoint(ChatRequest(query="total revenue?"))
+            response = await chat.chat_endpoint(ChatRequest(query="total revenue?", collection_id=COLLECTION_ID), OWNER)
             events = []
             try:
                 async for event in response.body_iterator:
@@ -49,7 +58,7 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
             patch.object(chat, "route_query", AsyncMock(return_value=decision)),
             patch.object(chat, "stream_semantic_rag", AsyncMock(return_value=(tokens(), sources))),
         ):
-            response = await chat.chat_endpoint(ChatRequest(query="fact?"))
+            response = await chat.chat_endpoint(ChatRequest(query="fact?", collection_id=COLLECTION_ID), OWNER)
             events = [event async for event in response.body_iterator]
         sent = next(json.loads(e["data"]) for e in events if e["event"] == "citations")
         self.assertEqual([c["id"] for c in sent["citations"]], [2])

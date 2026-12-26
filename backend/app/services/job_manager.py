@@ -12,9 +12,10 @@ class JobManager:
 
     def __init__(self) -> None:
         self.jobs: Dict[str, JobProgressEvent] = {}
+        self.owners: Dict[str, str] = {}
         self.subscribers: Dict[str, List[asyncio.Queue]] = {}
 
-    def create_job(self, document_id: str) -> str:
+    def create_job(self, document_id: str, owner_id: str) -> str:
         """Initialize a new ingestion job in 'queued' state."""
         job_id = str(uuid.uuid4())
         initial_event = JobProgressEvent(
@@ -25,8 +26,13 @@ class JobManager:
             message="Ingestion job queued.",
         )
         self.jobs[job_id] = initial_event
+        self.owners[job_id] = owner_id
         self.subscribers[job_id] = []
         return job_id
+
+    def is_owner(self, job_id: str, owner_id: str) -> bool:
+        """False for an unknown job too."""
+        return self.owners.get(job_id) == owner_id
 
     async def emit_event(
         self,

@@ -1,13 +1,13 @@
 import asyncio
 import json
 import logging
-from typing import Optional
-from uuid import UUID
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sse_starlette.sse import EventSourceResponse
 
+from app.core.auth import Caller, current_caller
 from app.core.config import get_settings
 from app.core.database import db
+from app.core.ownership import get_collection
 from app.models.document import UploadResponse
 from app.services.job_manager import job_manager
 from app.services.ingest_pipeline import process_pdf_document
@@ -33,7 +33,8 @@ async def read_limited(file: UploadFile) -> bytes:
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED, summary="Upload PDF or CSV document for ingestion")
 async def upload_document(
     file: UploadFile = File(..., description="PDF or CSV file to ingest"),
-    collection_id: Optional[str] = Form(None, description="Target collection UUID or name (defaults to 'Default')"),
+    collection_id: str = Form(..., description="Collection UUID"),
+    caller: Caller = Depends(current_caller),
 ) -> UploadResponse:
     """
     Upload a PDF or CSV document.
@@ -41,6 +42,8 @@ async def upload_document(
     - CSV (Dual Path): Loaded into a typed PostgreSQL table for SQL aggregations AND row-serialized into pgvector chunks.
     Initiates background ingestion pipeline and returns a job_id for live SSE tracking.
     """
+    target_col_id = (await get_collection(collection_id, caller))["id"]
+
     # 1. Validate file format
     filename = file.filename or "uploaded_file"
     lower_filename = filename.lower()
@@ -64,30 +67,7 @@ async def upload_document(
             detail="Uploaded file is empty.",
         )
 
-    # 2. Resolve collection_id
-    target_col_id: Optional[UUID] = None
-    if collection_id:
-        try:
-            target_col_id = UUID(collection_id)
-            exists = await db.fetch_one("SELECT id FROM collections WHERE id = $1;", target_col_id)
-            if not exists:
-                target_col_id = None
-        except ValueError:
-            col_row = await db.fetch_one("SELECT id FROM collections WHERE LOWER(name) = LOWER($1);", collection_id)
-            if col_row:
-                target_col_id = col_row["id"]
-
-    if not target_col_id:
-        default_col = await db.fetch_one("SELECT id FROM collections WHERE name = 'Default';")
-        if default_col:
-            target_col_id = default_col["id"]
-        else:
-            new_col = await db.fetch_one(
-                "INSERT INTO collections (name, description) VALUES ('Default', 'Default collection') RETURNING id;"
-            )
-            target_col_id = new_col["id"]
-
-    # 3. Create document record in PostgreSQL
+    # 2. Create document record in PostgreSQL
     query = """
     INSERT INTO documents (collection_id, filename, type, status, file_size)
     VALUES ($1, $2, $3, 'processing', $4)
@@ -100,10 +80,10 @@ async def upload_document(
     doc_id_str = str(doc_row["id"])
     col_id_str = str(target_col_id)
 
-    # 4. Create background job
-    job_id = job_manager.create_job(document_id=doc_id_str)
+    # 3. Create background job
+    job_id = job_manager.create_job(document_id=doc_id_str, owner_id=caller.owner_id)
 
-    # 5. Launch asynchronous ingestion pipeline in background
+    # 4. Launch asynchronous ingestion pipeline in background
     if is_pdf:
         asyncio.create_task(
             process_pdf_document(
@@ -136,12 +116,12 @@ async def upload_document(
 
 
 @router.get("/ingest/progress/{job_id}", summary="Stream ingestion progress via Server-Sent Events (SSE)")
-async def stream_ingest_progress(job_id: str):
+async def stream_ingest_progress(job_id: str, caller: Caller = Depends(current_caller)):
     """
     SSE stream emitting live stage events:
     `parsing` ➔ `chunking`/`storing` ➔ `embedding` ➔ `done` (or `failed`).
     """
-    if job_id not in job_manager.jobs:
+    if not job_manager.is_owner(job_id, caller.owner_id):
         raise HTTPException(status_code=404, detail="Ingestion job not found.")
 
     async def event_generator():

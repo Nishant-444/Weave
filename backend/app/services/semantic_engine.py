@@ -124,7 +124,7 @@ async def retrieve_semantic_chunks(
 
 async def stream_semantic_rag(
     query: str,
-    collection_id: str,
+    collection_id: UUID,
 ) -> Tuple[AsyncGenerator[str, None], List[Citation]]:
     """
     Execute semantic RAG:
@@ -132,18 +132,7 @@ async def stream_semantic_rag(
     2. Build deterministic citations.
     3. Stream response with Gemini -> Groq fallback grounded in context with inline [1], [2] badges.
     """
-    try:
-        col_uuid = UUID(collection_id)
-    except ValueError:
-        col_row = await db.fetch_one("SELECT id FROM collections WHERE LOWER(name) = LOWER($1);", collection_id)
-        col_uuid = col_row["id"] if col_row else None
-
-    if not col_uuid:
-        async def empty_stream():
-            yield "Collection not found. Please select or create a valid collection."
-        return empty_stream(), []
-
-    records, citations = await retrieve_semantic_chunks(query, col_uuid, top_k=8)
+    records, citations = await retrieve_semantic_chunks(query, collection_id, top_k=8)
 
     if not records:
         async def no_docs_stream():

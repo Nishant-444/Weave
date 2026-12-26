@@ -10,13 +10,18 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- 2. Collections table (Multi-tenancy namespace)
+-- 2. Collections table. Everything else gets its owner through its collection.
 CREATE TABLE IF NOT EXISTS collections (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
     description TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Added separately so that existing databases get them too. A collection without an owner is seen by nobody.
+ALTER TABLE collections ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE collections DROP CONSTRAINT IF EXISTS collections_name_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_collections_owner_name ON collections(owner_id, LOWER(name));
 
 -- 3. Documents table
 CREATE TABLE IF NOT EXISTS documents (
@@ -105,7 +110,7 @@ CREATE TABLE IF NOT EXISTS usage_daily (
 );
 
 -- 9. Indexes for performance
-CREATE INDEX IF NOT EXISTS idx_collections_name ON collections(name);
+
 CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_id);
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
 CREATE INDEX IF NOT EXISTS idx_chunks_collection_id ON chunks(collection_id);
@@ -123,19 +128,11 @@ ON chunks USING hnsw (embedding vector_cosine_ops);
 
 
 async def init_schema() -> None:
-    """Initialize database tables and create default collection idempotently."""
+    """Create or update the database tables. Safe to run again."""
     logger.info("Initializing database schema and pgvector tables...")
     try:
         await db.execute(SCHEMA_SQL)
         logger.info("Database schema initialized successfully.")
-
-        # Ensure a default collection exists idempotently (single atomic query)
-        await db.execute(
-            "INSERT INTO collections (name, description) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING;",
-            "Default",
-            "Default collection for uploaded documents",
-        )
-        logger.info("Default collection ready.")
     except Exception as e:
         logger.error(f"Error initializing database schema: {e}")
         raise e
