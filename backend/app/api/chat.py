@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from typing import AsyncGenerator
@@ -19,6 +20,18 @@ logger = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["chat"])
 
 FAILURE_MESSAGE = "Something went wrong while answering. Please try again."
+SAVE_TIMEOUT_SECONDS = 10
+running_saves: set[asyncio.Task] = set()  # asyncio itself does not keep a running task alive
+
+
+async def try_to_save(*exchange) -> bool:
+    """Save a question and its answer, and return whether that worked."""
+    try:
+        await asyncio.wait_for(save_exchange(*exchange), SAVE_TIMEOUT_SECONDS)
+        return True
+    except Exception as e:
+        logger.error(f"Error while saving an answer: {e!r}")
+        return False
 
 
 @router.post("/chat", summary="Stream chat response with deterministic citations (SSE)")
@@ -97,6 +110,15 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
         if routing_decision.route == "semantic":
             citations = cited_only(answer, citations)
 
+        # A task of its own, so that closing the page now does not lose a finished answer
+        save = None
+        if answer.strip() and not uses_own_history:
+            save = asyncio.create_task(
+                try_to_save(collection_id, caller.owner_id, query, answer, routing_decision, citations)
+            )
+            running_saves.add(save)
+            save.add_done_callback(running_saves.discard)
+
         # Event 3: Emit mechanically-attached citations
         yield {
             "event": "citations",
@@ -105,13 +127,7 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
             }),
         }
 
-        saved = False
-        if answer.strip() and not uses_own_history:
-            try:
-                await save_exchange(collection_id, caller.owner_id, query, answer, routing_decision, citations)
-                saved = True
-            except Exception as e:
-                logger.error(f"Error while saving an answer: {e}")
+        saved = await asyncio.shield(save) if save else False
 
         # Event 4: Stream done
         yield {

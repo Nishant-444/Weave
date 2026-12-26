@@ -71,6 +71,8 @@ export function useChat(collectionId: string | undefined) {
     const updateAnswer = (change: (answer: ChatMessage) => Partial<ChatMessage>) =>
       updateMessages((all) => all.map((msg) => (msg.id === answerId ? { ...msg, ...change(msg) } : msg)));
 
+    let isComplete = false; // the sources come after the last word
+
     updateMessages((all) => [
       ...all,
       { id: crypto.randomUUID(), role: "user", content: query, timestamp: now },
@@ -110,17 +112,22 @@ export function useChat(collectionId: string | undefined) {
         } else if (event === "citations") {
           const citations: Citation[] = parsed.citations || [];
           updateAnswer(() => ({ citations, sqlQuery: sqlOf(citations) }));
+          isComplete = true;
         } else if (event === "error") {
           throw new Error(parsed.error || "An error occurred while generating the response.");
         } else if (event === "done") {
-          updateAnswer(() => ({ isStreaming: false, isUnsaved: parsed.saved === false }));
+          updateAnswer(() => ({ isStreaming: false, unsaved: parsed.saved === false ? "failed" : undefined }));
           return;
         }
       }
-      throw new Error("The answer was cut off. Please try again."); // it was not saved either
+      throw new Error("The answer was cut off. Please try again.");
     } catch (err: any) {
       if (signal.aborted) return;
       console.error("Chat error:", err);
+      if (isComplete) {
+        updateAnswer(() => ({ isStreaming: false, unsaved: "unknown" }));
+        return;
+      }
       updateAnswer(() => ({
         content: err.message || "Unable to retrieve response.",
         isStreaming: false,

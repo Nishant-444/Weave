@@ -67,7 +67,7 @@ export interface ChatMessage {
   sqlQuery?: string | null;
   isStreaming?: boolean;
   isError?: boolean;
-  isUnsaved?: boolean; // the answer is complete, but the server could not save it
+  unsaved?: "failed" | "unknown"; // a finished answer that is not saved, or may not be
   timestamp: string;
 }
 

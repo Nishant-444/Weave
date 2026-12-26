@@ -383,9 +383,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </div>
                 )}
 
-                {msg.isUnsaved && (
+                {msg.unsaved && (
                   <p role="status" className="mt-2 text-[11px] text-muted-foreground">
-                    This answer could not be saved, so it will disappear when you refresh.
+                    {msg.unsaved === "failed"
+                      ? "This answer could not be saved, so it will disappear when you refresh."
+                      : "The connection was lost, so this answer may not have been saved."}
                   </p>
                 )}
               </div>
