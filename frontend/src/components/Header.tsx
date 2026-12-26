@@ -98,17 +98,19 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Actions */}
         <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onClearChat}
-            disabled={!canClearChat}
-            className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5"
-            title="Clear Chat History"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear
-          </Button>
+          {activeCollection && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onClearChat}
+              disabled={!canClearChat}
+              className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5"
+              title="Clear Chat History"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </Button>
+          )}
           {account}
         </div>
       </div>
