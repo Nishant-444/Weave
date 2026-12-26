@@ -38,6 +38,9 @@ services:
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - GROQ_MODEL_NAME=openai/gpt-oss-120b
       - CORS_ORIGINS=*
+      - CLERK_JWT_KEY=${CLERK_JWT_KEY:-}
+      - CLERK_ISSUER=${CLERK_ISSUER:-}
+      - CLERK_AUTHORIZED_PARTIES=${CLERK_AUTHORIZED_PARTIES:-http://localhost:5173}
     ports:
       - "8000:8000"
 
@@ -45,6 +48,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # Built into the page, so changing it needs a new build
+        - VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY:-}
     container_name: weave-frontend
     restart: unless-stopped
     ports:
