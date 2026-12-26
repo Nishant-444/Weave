@@ -23,6 +23,7 @@ DOCUMENT = "22222222-2222-2222-2222-222222222222"
 # What works without signing in
 OPEN_PATHS = {
     ("GET", "/"), ("GET", "/health"), ("GET", "/api/health"), ("POST", "/guest"), ("POST", "/api/guest"),
+    ("POST", "/webhooks/clerk"), ("POST", "/api/webhooks/clerk"),
 }
 CSV = {"file": ("f.csv", b"x\n1\n")}
 

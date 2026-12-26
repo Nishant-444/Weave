@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     clerk_authorized_parties: Annotated[List[str], NoDecode] = Field(
         default=[], description="Addresses of the pages whose session tokens are accepted"
     )
+    clerk_webhook_secret: Optional[SecretStr] = Field(
+        default=None, description="Signing secret of Clerk's webhook, which reports deleted accounts"
+    )
     local_user_id: Optional[str] = Field(
         default=None, description="Development only: every request acts as this user, without signing in"
     )
