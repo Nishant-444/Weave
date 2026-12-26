@@ -29,7 +29,7 @@ MY_QUESTIONS = f"questions:{OWNER.owner_id}"
 LIMITS = {
     "questions_per_user_day": 50, "questions_per_guest": 3, "ai_requests_per_day": 450,
     "guest_ai_requests_per_day": 200, "ai_requests_per_minute": 12, "guest_uploads_per_day": 20,
-    "documents_per_user": 50,
+    "documents_per_user": 50, "uploads_per_user_day": 50,
 }
 
 
@@ -139,6 +139,17 @@ class ChatLimitTests(UsageCase):
             self.assertIn("event: error", self.ask().text)
             self.assertEqual(self.usage.counts[MY_QUESTIONS], 0)
 
+    def test_only_a_few_failed_questions_are_given_back(self):
+        """Otherwise a question that always fails could be repeated until the shared AI quota is empty."""
+        self.tokens = [RuntimeError("AI down")]
+        for caller, used in [(OWNER, lambda: self.usage.counts[MY_QUESTIONS]),
+                             (GUEST, lambda: self.usage.guest["questions_used"])]:
+            with self.subTest(caller), self.assertLogs("uvicorn.error", level="ERROR"):
+                sign_in(self, caller)
+                for _ in range(usage.RETURNS_PER_DAY + 2):
+                    self.ask()
+                self.assertEqual(used(), 2)
+
     def test_question_that_cannot_be_given_back_still_reports_the_failure(self):
         self.tokens = [RuntimeError("AI down")]
         self.patch(usage.db, "execute", AsyncMock(side_effect=RuntimeError("db down")))
@@ -233,11 +244,52 @@ class SettingTests(UsageCase):
     async def test_guests_have_a_smaller_ai_limit(self):
         self.usage.counts = {"ai": 200, "ai_guest": 200}
         with self.assertRaises(usage.LimitReached) as raised:
-            await usage.check_ai_requests(GUEST)
+            await usage.reserve_ai_requests(GUEST)
         self.assertEqual(raised.exception.code, "ai_quota")
-        await usage.check_ai_requests(OWNER)
+        await usage.reserve_ai_requests(OWNER)
         self.settings(guest_ai_requests_per_day=0)
-        await usage.check_ai_requests(GUEST)
+        await usage.reserve_ai_requests(GUEST)
+
+
+class ReservationTests(UsageCase):
+    """Questions asked at the same time are counted before their AI requests are sent."""
+
+    async def ask_together(self, count):
+        results = await asyncio.gather(
+            *[usage.claim_question(OWNER) for _ in range(count)], return_exceptions=True)
+        for refused in (r for r in results if isinstance(r, Exception)):
+            self.assertIsInstance(refused, usage.LimitReached)
+            self.assertEqual(refused.code, "ai_quota")
+        return [r for r in results if not isinstance(r, Exception)]
+
+    async def test_minute_limit(self):
+        self.assertEqual(len(await self.ask_together(40)), 3)  # 3 questions of up to 4 requests are 12
+
+    async def test_daily_limit(self):
+        self.settings(ai_requests_per_minute=0)
+        self.usage.counts["ai"] = 442
+        self.assertEqual(len(await self.ask_together(40)), 2)
+
+    async def test_finished_question_makes_room(self):
+        for reservation in await self.ask_together(3):
+            with usage.counting_for(OWNER, reservation):
+                await usage.record_ai_request()
+            usage.release(reservation)
+        self.assertEqual(len(await self.ask_together(40)), 3)  # 3 were sent, so 9 are left
+
+    async def test_answer_that_was_never_read_makes_room_after_a_minute(self):
+        with patch.object(usage.time, "monotonic", return_value=1000.0) as clock:
+            await self.ask_together(3)
+            clock.return_value = 1060.0
+            self.assertEqual(len(await self.ask_together(1)), 1)
+
+    async def test_refused_question_keeps_no_room(self):
+        self.settings(questions_per_user_day=1)
+        await usage.claim_question(OWNER)
+        for _ in range(5):
+            with self.assertRaises(usage.LimitReached) as raised:
+                await usage.claim_question(OWNER)
+            self.assertEqual(raised.exception.code, "user_questions")
 
 
 SQL = 'SELECT COUNT(*) FROM "csv_doc_a"'
@@ -316,6 +368,42 @@ class RealRequestTests(UsageCase):
             self.assertEqual(self.usage.counts["ai"], 3 + 4)
         self.assertNotIn("ai_guest", self.usage.counts)
         self.assertEqual(len(usage.recent_requests), 7)
+
+    async def test_every_way_to_end_a_question_frees_its_room(self):
+        self.replies = ["Fact [1]."]
+        await self.ask()
+        request = ChatRequest(query="how many?", collection_id=COLLECTION_ID)
+        with self.subTest("the page is closed"):
+            self.replies = ["Fact [1]."]
+            stream = (await chat.chat_endpoint(request, OWNER)).body_iterator
+            async for event in stream:
+                if event["event"] == "token":
+                    break
+            await stream.aclose()
+        with self.subTest("routing fails"), self.assertLogs("uvicorn.error", level="ERROR"):
+            self.patch(chat, "route_query", AsyncMock(side_effect=RuntimeError("AI down")))
+            with self.assertRaises(HTTPException):
+                await chat.chat_endpoint(request, OWNER)
+        self.assertEqual(usage.reservations, set())
+
+    async def test_refused_sql_uses_the_question(self):
+        """It has used the AI, and anyone can repeat a question that leads to it."""
+        self.add_csv()
+        self.run_sql.side_effect = None
+        self.replies = ['{"route": "sql", "reason": "a list"}', "SELECT * FROM pg_tables"]
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            await self.ask()
+        self.run_sql.assert_not_called()
+        self.assertEqual(self.usage.counts[MY_QUESTIONS], 1)
+
+    async def test_pdf_metrics_are_skipped_at_the_daily_ai_limit(self):
+        self.usage.counts["ai"] = 450
+        save = self.patch(insights, "_replace_insights", AsyncMock())
+        self.replies = ["[]"]
+        with self.assertLogs("uvicorn.error", level="ERROR"):
+            self.assertEqual(await insights.save_pdf_insights("d", "c", [ExtractedChunk(1, 0, "Sold 5.")]), 0)
+        self.assertEqual((self.usage.counts["ai"], self.replies), (450, ["[]"]))  # nothing was sent
+        save.assert_not_called()
 
     async def test_failover_to_groq_adds_nothing(self):
         self.replies = [OVERLOADED]

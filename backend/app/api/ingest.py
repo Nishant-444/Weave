@@ -9,7 +9,7 @@ from app.core.auth import Caller, CallerFirstRoute, current_caller
 from app.core.config import get_settings
 from app.core.database import db
 from app.core.ownership import get_collection
-from app.core.usage import LimitReached, check_guest_upload, claim_guest_upload, counting_for
+from app.core.usage import LimitReached, check_guest_upload, claim_guest_upload, claim_upload, counting_for
 from app.models.document import UploadResponse
 from app.services.ingest_queue import IngestLimits, ingest_queue, insert_document
 from app.services.job_manager import job_manager
@@ -77,19 +77,20 @@ async def guest_chat(conn, caller: Caller, filename: str) -> UUID:
     )
 
 
-async def add_document(conn, owner_id: str, collection_id: UUID, filename: str, doc_type: str, file_size: int) -> UUID:
-    """Add a document that is being processed, unless its owner has too many. Needs a transaction."""
+async def add_document(conn, caller: Caller, collection_id: UUID, filename: str, doc_type: str, file_size: int) -> UUID:
+    """Add a user's document that is being processed, unless they are at a limit. Needs a transaction."""
     limit = get_settings().documents_per_user
     if limit:
         # Two uploads of one person wait for each other here, so that both are counted
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0));", owner_id)
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0));", caller.owner_id)
         count = await conn.fetchval(
             "SELECT COUNT(*) FROM documents d JOIN collections c ON c.id = d.collection_id WHERE c.owner_id = $1;",
-            owner_id,
+            caller.owner_id,
         )
         if count >= limit:
             raise LimitReached(
                 "documents", f"You have reached the limit of {limit} documents. Delete one to add another.")
+    await claim_upload(conn, caller)
     return await insert_document(conn, collection_id, filename, doc_type, file_size)
 
 
@@ -141,8 +142,7 @@ async def upload_document(
                 target_col_id = target_col_id or await guest_chat(conn, caller, filename)
                 document_id = await insert_document(conn, target_col_id, filename, doc_type, len(file_bytes))
             else:
-                document_id = await add_document(
-                    conn, caller.owner_id, target_col_id, filename, doc_type, len(file_bytes))
+                document_id = await add_document(conn, caller, target_col_id, filename, doc_type, len(file_bytes))
         doc_id_str = str(document_id)
         col_id_str = str(target_col_id)
 

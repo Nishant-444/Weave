@@ -3,7 +3,6 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID
 
 from app.services import sql_engine
-from app.services.sql_guard import SqlNotAllowed
 
 COLLECTION_ID = UUID("11111111-1111-1111-1111-111111111111")
 
@@ -49,8 +48,9 @@ class SqlEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[2] b.csv", answer_prompt)
 
     async def test_other_tables_are_never_queried(self):
-        with self.assertRaises(SqlNotAllowed):
-            await self.ask("SELECT * FROM chunks")
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            tokens, citations = await self.ask("SELECT * FROM chunks")
+        self.assertEqual(([t async for t in tokens], citations), ([sql_engine.REFUSED_MESSAGE], []))
         self.fetch_readonly.assert_not_called()
 
     async def test_repaired_sql_is_also_guarded(self):

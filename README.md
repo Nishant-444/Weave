@@ -241,7 +241,7 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `questions_used`, `uploads_used` (INT)
    - `created_at`, `expires_at` (TIMESTAMPTZ)
    - `claimed_by` (TEXT: the user who signed up and got the trial's data)
-9. **`usage_counts`**: Daily and per-minute counts behind the [limits](#guest-trial-and-limits).
+9. **`usage_counts`**: Daily counts behind the [limits](#guest-trial-and-limits). The per-minute count is only in memory.
 
 ---
 
@@ -349,7 +349,8 @@ GET    /                      - Root service identification endpoint
    - API keys and database URLs are loaded strictly via Pydantic `BaseSettings` (`SecretStr`) and excluded from logs and version control.
 6. **Guest Trial and Limits (`guests.py`, `usage.py`):**
    - A guest reaches only their own chat and the sample. Their token is random, stored only as a hash, and stops working after 24 hours.
-   - Limits are counted in the database in one step, so requests sent at the same time cannot pass them.
+   - Questions and uploads are counted in the database in one step, so requests sent at the same time cannot pass those limits. AI requests are reserved when a question starts, so the last question can only go slightly over.
+   - A failed question is given back, up to 3 times a day per person. A refused or unusable SQL query is not a failure, because it has used the AI.
    - Guests are also limited all together, because anyone can start a new trial, and visitor addresses can be faked.
 7. **Safe Error Messages:**
    - When an answer fails, the visitor sees a general message, and the details go to the server log.
@@ -432,6 +433,7 @@ These settings in `backend/.env` limit use. `0` turns a limit off. Days follow P
 | `GUEST_AI_REQUESTS_PER_DAY` | 200 | The part of the daily requests that guests can use |
 | `GUEST_UPLOADS_PER_DAY` | 20 | Uploads per day by all guests together |
 | `DOCUMENTS_PER_USER` | 50 | Documents per account |
+| `UPLOADS_PER_USER_DAY` | 50 | Uploads per account and day, deleted files included |
 
 ---
 

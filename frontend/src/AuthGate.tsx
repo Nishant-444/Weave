@@ -16,6 +16,7 @@ import { setGuestExpiredHandler, setTokenGetter } from "@/lib/api";
 import { Claim, claimGuest, guestToken } from "@/lib/guest";
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const CLAIM_NOTICE_DELAY_MS = 3_000;
 
 /** Shows the app to someone with an account, and the trial to everyone else. */
 export function AuthGate() {
@@ -92,6 +93,7 @@ function SignedInApp() {
   const { userId, getToken } = useAuth();
   // Undefined while the visitor's trial is being moved to this account, which must finish before the chats load
   const [claim, setClaim] = useState<Claim | null | undefined>(() => (guestToken() ? undefined : null));
+  const [claimState, setClaimState] = useState<"moving" | "slow" | "failed">("moving");
 
   // A layout effect, so that it is set before the app's first request
   useLayoutEffect(() => {
@@ -100,13 +102,51 @@ function SignedInApp() {
   }, [getToken]);
 
   useEffect(() => {
-    if (claim === undefined) claimGuest().then(setClaim);
-  }, [claim]);
+    if (claim !== undefined || claimState === "failed") return;
+    let isCurrent = true;
+    const timer = setTimeout(() => setClaimState("slow"), CLAIM_NOTICE_DELAY_MS);
+    claimGuest()
+      .then((moved) => isCurrent && setClaim(moved))
+      .catch((e) => {
+        console.error("Failed to move the trial to the account:", e);
+        if (isCurrent) setClaimState("failed");
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [claim, claimState === "failed"]);
 
+  if (claim === undefined && claimState === "failed") {
+    return (
+      <Welcome>
+        <div className="flex flex-col items-center gap-3">
+          <p role="alert" className="max-w-sm text-sm">
+            Your trial chat could not be moved to your account yet. Try again before the trial's 24 hours end, or it
+            will be deleted.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => setClaimState("moving")}>
+              Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setClaim(null)}>
+              Continue without it
+            </Button>
+          </div>
+        </div>
+      </Welcome>
+    );
+  }
   if (claim === undefined) {
     return (
       <Welcome>
         <Loader2 aria-label="Loading" className="h-5 w-5 animate-spin text-muted-foreground" />
+        {claimState === "slow" && (
+          <p role="status" className="text-sm">
+            Moving your trial chat to your account. The server may need about a minute to wake up.
+          </p>
+        )}
       </Welcome>
     );
   }

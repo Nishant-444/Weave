@@ -20,8 +20,9 @@ class FakeCounts:
         patcher = patch.object(usage, "db", fake)
         patcher.start()
         test.addCleanup(patcher.stop)
-        usage.recent_requests.clear()
-        test.addCleanup(usage.recent_requests.clear)
+        for kept in (usage.recent_requests, usage.reservations):
+            kept.clear()
+            test.addCleanup(kept.clear)
 
     async def fetch_all(self, sql, keys):
         assert sql == usage.TODAY_SQL

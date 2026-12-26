@@ -4,7 +4,8 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Iterator, Optional
 
 from app.core.config import get_settings
 from app.core.database import db
@@ -63,6 +64,33 @@ AI_MESSAGE = "Weave has reached its AI limit for now. Please try again later."
 recent_requests: deque[float] = deque()  # when each AI request of the last minute was sent
 for_guest: ContextVar[bool] = ContextVar("for_guest", default=False)
 
+# Failed questions given back to one person per day. Each may have used the AI, so there must be an end to it.
+RETURNS_PER_DAY = 3
+
+
+@dataclass(eq=False)
+class Reservation:
+    """Room for the AI requests that a running question has not sent yet."""
+    since: float
+    left: int = 4  # a question uses 1 to 4
+
+
+reservations: set[Reservation] = set()
+current_reservation: ContextVar[Optional[Reservation]] = ContextVar("current_reservation", default=None)
+
+
+def release(reservation: Reservation) -> None:
+    """The question is finished, so it sends no more AI requests."""
+    reservations.discard(reservation)
+
+
+def reserved_requests() -> int:
+    """An answer that nobody reads is never released, so a reservation ends after a minute."""
+    now = time.monotonic()
+    for reservation in [r for r in reservations if now - r.since >= 60]:
+        reservations.discard(reservation)
+    return sum(r.left for r in reservations)
+
 
 class LimitReached(Exception):
     """Refused because of a limit. main.py turns it into 429, and the page uses the code to decide what to show."""
@@ -74,47 +102,70 @@ class LimitReached(Exception):
 
 
 @contextmanager
-def counting_for(caller: "Caller") -> Iterator[None]:
+def counting_for(caller: "Caller", reservation: Optional[Reservation] = None) -> Iterator[None]:
     """Count the AI requests made inside as this caller's. Tasks started inside are included."""
-    previous = for_guest.get()
+    previous = for_guest.get(), current_reservation.get()
     for_guest.set(caller.is_guest)
+    current_reservation.set(reservation)
     try:
         yield
     finally:
         # Not reset(token), which fails when a streamed answer is closed by another task
-        for_guest.set(previous)
+        for_guest.set(previous[0])
+        current_reservation.set(previous[1])
 
 
 async def record_ai_request() -> None:
     """Count one request to Gemini. Called just before it is sent, and never fails."""
     recent_requests.append(time.monotonic())
+    reservation = current_reservation.get()
+    if reservation and reservation.left:
+        reservation.left -= 1
     try:
         await db.execute(RECORD_SQL, ["ai", "ai_guest"] if for_guest.get() else ["ai"])
     except Exception as e:
         logger.error(f"Could not count an AI request: {e!r}")
 
 
-async def check_ai_requests(caller: "Caller") -> None:
-    """Raise LimitReached unless there is room. An answer that has started may finish slightly over the limits."""
+async def check_daily_ai_requests(is_guest: bool) -> None:
+    """Raise LimitReached unless there is room today, also for the questions that are running."""
     settings = get_settings()
-    now = time.monotonic()
-    while recent_requests and now - recent_requests[0] >= 60:
-        recent_requests.popleft()
-    if 0 < settings.ai_requests_per_minute <= len(recent_requests):
-        raise LimitReached("ai_quota", AI_MESSAGE)
-
     limits = {"ai": settings.ai_requests_per_day}
-    if caller.is_guest:
+    if is_guest:
         limits["ai_guest"] = settings.guest_ai_requests_per_day
     # Kept in the database, so that the counts survive restarts
     counts = {row["key"]: row["count"] for row in await db.fetch_all(TODAY_SQL, list(limits))}
-    if any(0 < limit <= counts.get(key, 0) for key, limit in limits.items()):
+    reserved = reserved_requests()
+    if any(0 < limit <= counts.get(key, 0) + reserved for key, limit in limits.items()):
         raise LimitReached("ai_quota", AI_MESSAGE)
 
 
-async def claim_question(caller: "Caller") -> None:
-    """Count one question, or raise LimitReached."""
-    await check_ai_requests(caller)
+async def reserve_ai_requests(caller: "Caller") -> Reservation:
+    """Keep room for one question, or raise LimitReached. The last one may finish slightly over the limits."""
+    await check_daily_ai_requests(caller.is_guest)
+    # No await from here on, or questions sent together would all see the same room
+    now = time.monotonic()
+    while recent_requests and now - recent_requests[0] >= 60:
+        recent_requests.popleft()
+    if 0 < get_settings().ai_requests_per_minute <= len(recent_requests) + reserved_requests():
+        raise LimitReached("ai_quota", AI_MESSAGE)
+    reservation = Reservation(now)
+    reservations.add(reservation)
+    return reservation
+
+
+async def claim_question(caller: "Caller") -> Reservation:
+    """Count one question, or raise LimitReached. Release the result when the question is finished."""
+    reservation = await reserve_ai_requests(caller)
+    try:
+        await _count_question(caller)
+    except BaseException:
+        release(reservation)
+        raise
+    return reservation
+
+
+async def _count_question(caller: "Caller") -> None:
     if caller.is_guest:
         limit = get_settings().questions_per_guest
         if await db.fetch_val(CLAIM_GUEST_QUESTION_SQL, caller.guest_id, limit) is None:
@@ -129,14 +180,26 @@ async def claim_question(caller: "Caller") -> None:
 
 
 async def return_question(caller: "Caller") -> None:
-    """Give back a question that Weave or the AI provider could not answer. Never fails."""
+    """Give back a question that Weave or the AI provider could not answer, a few times a day. Never fails."""
     try:
+        if await db.fetch_val(CLAIM_SQL, f"returned:{caller.owner_id}", RETURNS_PER_DAY) is None:
+            return
         if caller.is_guest:
             await db.execute(RETURN_GUEST_QUESTION_SQL, caller.guest_id)
         else:
             await db.execute(RETURN_SQL, f"questions:{caller.owner_id}")
     except Exception as e:
         logger.error(f"Could not give a question back: {e!r}")
+
+
+async def claim_upload(conn, caller: "Caller") -> None:
+    """Count a user's upload in the transaction that creates the document. Deleting the file does not undo it."""
+    limit = get_settings().uploads_per_user_day
+    if limit and await conn.fetchval(CLAIM_SQL, f"uploads:{caller.owner_id}", limit) is None:
+        raise LimitReached(
+            "user_uploads",
+            f"You have used today's {limit} uploads. More are available after midnight Pacific time.",
+        )
 
 
 async def check_guest_upload(caller: "Caller") -> None:

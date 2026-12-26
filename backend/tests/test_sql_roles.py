@@ -8,7 +8,7 @@ import asyncpg
 
 from app.core.database import Database
 from app.db import schema, sql_roles
-from app.services import csv_ingest_pipeline
+from app.services import csv_ingest_pipeline, ingest_queue
 
 COLLECTION = UUID(int=1)
 DOCUMENT = UUID(int=2)
@@ -134,6 +134,7 @@ class CsvRegistrationTests(unittest.IsolatedAsyncioTestCase):
         database.pool = FakePool(conn)
         with (
             patch.object(csv_ingest_pipeline, "db", database),
+            patch.object(ingest_queue, "db", database),
             patch.object(csv_ingest_pipeline, "save_csv_insights", AsyncMock()),
             patch.object(csv_ingest_pipeline.embedding_service, "embed_texts", lambda texts: [[0.0]] * len(texts)),
         ):

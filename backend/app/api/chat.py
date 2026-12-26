@@ -8,7 +8,7 @@ from sse_starlette.sse import EventSourceResponse
 from app.core.auth import Caller, current_caller
 from app.core.config import get_settings
 from app.core.ownership import get_collection
-from app.core.usage import LimitReached, claim_question, counting_for, return_question
+from app.core.usage import LimitReached, claim_question, counting_for, release, return_question
 from app.models.chat import ChatRequest, RoutingDecision
 from app.services.chat_history import recent_history, save_exchange
 from app.services.citations import cited_only
@@ -54,21 +54,21 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
     # The evaluation sends its own conversations, which must not mix with saved ones
     uses_own_history = payload.history is not None and bool(get_settings().local_user_id)
 
-    is_counted = False
+    reservation = None
     try:
         # Before counting, so that a wrong ID uses nothing
         collection_id = (await get_collection(payload.collection_id, caller))["id"]
         history = payload.history if uses_own_history else await recent_history(collection_id, caller.owner_id)
-        await claim_question(caller)
-        is_counted = True
+        reservation = await claim_question(caller)
         # 1. Routing classification
-        with counting_for(caller):
+        with counting_for(caller, reservation):
             routing_decision: RoutingDecision = await route_query(query, collection_id, history)
     except (HTTPException, LimitReached):
         raise
     except Exception as e:
         logger.error(f"Error before answering query: {e}")
-        if is_counted:
+        if reservation:
+            release(reservation)
             await return_question(caller)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=FAILURE_MESSAGE)
     standalone_query = routing_decision.standalone_query
@@ -87,7 +87,7 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
 
         try:
             # Set again here, because the answer is read by another task than the one above
-            with counting_for(caller):
+            with counting_for(caller, reservation):
                 # Select engine path (retrieval and SQL generation can fail before any token)
                 if routing_decision.route == "sql":
                     token_stream, citations = await stream_sql_aggregation(standalone_query, collection_id)
@@ -111,6 +111,8 @@ async def chat_endpoint(payload: ChatRequest, caller: Caller = Depends(current_c
                 "data": json.dumps({"error": FAILURE_MESSAGE}),
             }
             return
+        finally:
+            release(reservation)
 
         # Retrieval returns more chunks than the answer uses, so only send the cited ones.
         # Every SQL citation is a table that was queried, so those are all sent.

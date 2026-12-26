@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 from uuid import UUID
 
 from app.core.database import db
+from app.core.usage import check_daily_ai_requests, for_guest
 from app.db.sql_roles import role_name
 from app.llm import generate_llm_text
 from app.models.csv_table import ColumnDefinition
@@ -147,6 +148,7 @@ async def _replace_insights(document_id: str, collection_id: str, insight_type: 
 async def save_pdf_insights(document_id: str, collection_id: str, chunks: List[ExtractedChunk]) -> int:
     """Save a PDF's key metrics using one LLM request. Returns 0 on failure, so the upload still completes."""
     try:
+        await check_daily_ai_requests(for_guest.get())
         selected = select_chunks(chunks)
         sources = "\n\n".join(f"[{n}]\n{chunk.content}" for n, chunk in enumerate(selected, start=1))
         prompt = f"""

@@ -35,7 +35,6 @@ async def process_csv_document(
     Returns whether it worked. It never raises.
     """
     dynamic_table_name = f"csv_doc_{document_id.replace('-', '')}"
-    registered = False
     try:
         # --- Stage 1: Parsing ---
         await job_manager.emit_event(
@@ -123,7 +122,6 @@ async def process_csv_document(
                 col_defs_json,
             )
             await grant_table(conn, UUID(collection_id), dynamic_table_name)
-        registered = True
 
         # --- Stage 3: Path A - Row Serialization & Batch Embeddings ---
         await job_manager.emit_event(
@@ -206,11 +204,5 @@ async def process_csv_document(
         return True
 
     except Exception as e:
-        if not registered:
-            # Deleting the document finds its table through csv_tables, so this one would stay for ever
-            try:
-                await db.execute(f'DROP TABLE IF EXISTS "{dynamic_table_name}";')
-            except Exception as drop_error:
-                logger.error(f"Could not drop CSV table {dynamic_table_name}: {drop_error}")
         await fail_document(document_id, job_id, e)
         return False

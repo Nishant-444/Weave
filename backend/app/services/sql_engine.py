@@ -8,9 +8,14 @@ from app.core.database import db
 from app.db.sql_roles import role_name
 from app.models.chat import Citation
 from app.llm import generate_llm_text, stream_llm_response
-from app.services.sql_guard import guard_select
+from app.services.sql_guard import SqlNotAllowed, guard_select
 
 logger = logging.getLogger("uvicorn.error")
+
+REFUSED_MESSAGE = (
+    "I could not calculate the answer, because this question needs a query that Weave does not allow. "
+    "Try asking about the columns of your CSV files."
+)
 
 
 def extract_sql(raw: str) -> str:
@@ -92,7 +97,15 @@ User Question:
     allowed_tables = {r["table_name"] for r in table_rows}
     role = role_name(collection_id)
     raw_sql = await generate_llm_text(sql_prompt)
-    clean_sql, used_tables = guard_select(extract_sql(raw_sql), allowed_tables)
+    try:
+        clean_sql, used_tables = guard_select(extract_sql(raw_sql), allowed_tables)
+    except SqlNotAllowed as e:
+        # An answer and not a failure, which would give the question back although it used the AI
+        logger.warning(f"Refused SQL for query '{query}': {e}")
+
+        async def refused_stream():
+            yield REFUSED_MESSAGE
+        return refused_stream(), []
     logger.info(f"Generated SQL for query '{query}':\n{clean_sql}")
 
     # 4. Execute SQL query on PostgreSQL

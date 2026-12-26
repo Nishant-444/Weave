@@ -84,15 +84,27 @@ async def insert_document(conn, collection_id: UUID, filename: str, doc_type: st
     return row["id"]
 
 
+async def mark_failed(document_id: UUID, message: str) -> None:
+    """Also delete what was saved, because search and SQL do not check the status."""
+    async with db.transaction() as conn:
+        # A deletion of the collection at the same moment waits for this, or this waits for it
+        await conn.execute(
+            "SELECT 1 FROM collections WHERE id = (SELECT collection_id FROM documents WHERE id = $1) "
+            "FOR NO KEY UPDATE;", document_id)
+        # Also when it is not in csv_tables, or nothing would ever find this table
+        await conn.execute(f'DROP TABLE IF EXISTS "csv_doc_{document_id.hex}";')
+        for table in ("csv_tables", "chunks", "document_pages", "insights"):
+            await conn.execute(f"DELETE FROM {table} WHERE document_id = $1;", document_id)
+        await conn.execute(RETURN_GUEST_UPLOAD_SQL, document_id)
+        await conn.execute("UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;", message, document_id)
+
+
 async def fail_document(document_id: str, job_id: str, error: Exception) -> None:
     """Log what went wrong, and show people only errors that Weave wrote for them."""
     logger.error(f"Error ingesting document {document_id}: {error!r}", exc_info=error)
     message = str(error) if isinstance(error, IngestError) else UNEXPECTED_ERROR
     try:
-        await db.execute(RETURN_GUEST_UPLOAD_SQL, UUID(document_id))
-        await db.execute(
-            "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;", message, UUID(document_id),
-        )
+        await mark_failed(UUID(document_id), message)
     except Exception as e:
         logger.error(f"Could not mark document {document_id} as failed: {e!r}")
     await job_manager.emit_event(job_id=job_id, stage="failed", progress_percent=100, message=message, error=message)
@@ -100,20 +112,11 @@ async def fail_document(document_id: str, job_id: str, error: Exception) -> None
 
 async def fail_interrupted_documents() -> int:
     """Mark the documents that a restart left unfinished. Run this before any upload is accepted."""
-    documents = await db.fetch_all("SELECT id, collection_id, type FROM documents WHERE status = 'processing';")
+    documents = await db.fetch_all("SELECT id FROM documents WHERE status = 'processing';")
     count = 0
     for document in documents:
         try:
-            async with db.transaction() as conn:
-                await conn.execute(
-                    "SELECT 1 FROM collections WHERE id = $1 FOR NO KEY UPDATE;", document["collection_id"])
-                if document["type"] == "csv":
-                    # Before it is registered, nothing else would remove this table
-                    await conn.execute(f'DROP TABLE IF EXISTS "csv_doc_{document["id"].hex}";')
-                    await conn.execute("DELETE FROM csv_tables WHERE document_id = $1;", document["id"])
-                await conn.execute(RETURN_GUEST_UPLOAD_SQL, document["id"])
-                await conn.execute(
-                    "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;", RESTART_ERROR, document["id"])
+            await mark_failed(document["id"], RESTART_ERROR)
             count += 1
         except Exception as e:
             logger.error(f"Could not mark interrupted document {document['id']} as failed: {e!r}")
