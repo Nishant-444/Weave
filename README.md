@@ -312,7 +312,8 @@ GET    /                      - Root service identification endpoint
 2. **Read-Only Transaction:**
    - Queries run in a read-only PostgreSQL transaction with a 10-second statement timeout.
 3. **A Database Role per Collection (`sql_roles.py`):**
-   - Generated SQL runs as a role that can only read that collection's CSV tables, so a mistake in the guard exposes nothing else.
+   - Generated SQL runs as a role that can only read that collection's CSV tables, so a query on any other table is refused by the database too.
+   - This does not replace the guard: SQL that could call `set_config` would be able to leave the role. The guard rejects that function, like every function it does not know.
    - The database user in `DATABASE_URL` needs permission to create roles (`CREATEROLE`).
 4. **Ownership (`auth.py`, `ownership.py`):**
    - Clerk session tokens are checked with Clerk's public key: signature, expiry, issuer and the page they were made for.

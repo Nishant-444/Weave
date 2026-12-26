@@ -1,6 +1,7 @@
 """One database role per collection, which can read only that collection's CSV tables.
 
-AI-written SQL runs as this role, so a mistake in sql_guard cannot expose other data.
+AI-written SQL runs as this role, so the database refuses other tables even if sql_guard misses one.
+It does not replace sql_guard, which must keep rejecting set_config: calling that would leave the role.
 """
 import logging
 from collections import defaultdict
