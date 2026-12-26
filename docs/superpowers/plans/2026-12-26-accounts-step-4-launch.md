@@ -43,7 +43,7 @@
 - Produces: `POST /webhooks/clerk`; `verify_webhook(headers: Mapping[str, str], body: bytes, now: float) -> dict`, raising `InvalidWebhook`; `async delete_user_data(user_id: str) -> int`; setting `clerk_webhook_secret: Optional[SecretStr]`
 
 - [ ] **Step 1: Tests:** valid signature; wrong signature; changed body; timestamp over 5 minutes old; several signatures in one header, where one is valid; missing headers; no secret configured. Every invalid case returns 400 and deletes nothing. `user.deleted` removes the user's collections, CSV tables, roles, sample messages and usage counts. Repeating it returns 200. Other events return 200 and do nothing. A database failure returns 500, so that Clerk tries again.
-- [ ] **Step 2: Implement** with the standard library: HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}`, using the base64 part of the `whsec_` secret, and `hmac.compare_digest`. Check this against Svix's current guide for manual verification. Add the path to the public routes in the step 1 route test.
+- [ ] **Step 2: Implement** with the standard library: HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}`, using the base64 part of the `whsec_` secret, and `hmac.compare_digest`. Check this against Svix's current guide for manual verification. Add the path to `OPEN_PATHS` in `tests/test_ownership.py`.
 - [ ] **Step 3: Run all backend tests**, then commit `feat: delete a person's data with their account`
 
 ### Task 2: Survive a sleeping server
@@ -60,7 +60,7 @@
 
 - [ ] **Step 1: `render.yaml`:** remove the demo settings, rename the service `weave-api`, and add the new limits. Mark the Clerk settings, database address, API keys and `CORS_ORIGINS` as `sync: false`.
 - [ ] **Step 2: Privacy page**, linked from the upload notice and the footer: what is stored, for how long, who receives the text (Google or Groq, Clerk, Neon, Render, Vercel), how to delete an account, and a contact address that you choose. It must match the Gemini decision above. It is a plain description, not legal advice.
-- [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. Repeat step 1's database role check there.
+- [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. It must run PostgreSQL 16 or later. Repeat step 1's database role check there; the database user needs `CREATEROLE`.
 - [ ] **Step 4 (you): Google and Groq:** a new Google project and new keys for Weave only, because limits are shared by everything in a project. Check its limits in AI Studio, and adjust `AI_REQUESTS_PER_DAY` and `AI_REQUESTS_PER_MINUTE` to about 90% and 80% of them.
 - [ ] **Step 5 (you): Clerk production:** create the production instance, add its DNS records, and repeat the sign-in settings from step 1. Add a webhook for `user.deleted` to `<Render address>/webhooks/clerk`.
 - [ ] **Step 6 (you): Render and Vercel:** create the service from `render.yaml`, import `frontend` into Vercel, add the domain, and choose one main address that the others redirect to. Set `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` to exactly that address.
