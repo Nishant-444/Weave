@@ -25,6 +25,7 @@ from app.core.database import db
 from app.core.demo import DemoModeMiddleware
 from app.core.usage import LimitReached
 from app.db.schema import init_schema
+from app.services.ingest_queue import fail_interrupted_documents
 
 logger = logging.getLogger("uvicorn.error")
 settings = get_settings()
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     
     try:
         await init_schema()
+        await fail_interrupted_documents()
     except Exception as e:
         logger.warning(f"Schema initialization deferred or failed: {e}")
 

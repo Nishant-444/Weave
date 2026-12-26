@@ -9,6 +9,7 @@ from app.core.database import db
 from app.db.sql_roles import grant_table
 from app.services.csv_parser import parse_csv_bytes
 from app.services.embedding import embedding_service
+from app.services.ingest_queue import IngestLimits, fail_document
 from app.services.insights import save_csv_insights
 from app.services.job_manager import job_manager
 
@@ -22,7 +23,8 @@ async def process_csv_document(
     filename: str,
     csv_bytes: bytes,
     job_id: str,
-) -> None:
+    limits: IngestLimits = IngestLimits(),
+) -> bool:
     """
     Asynchronous dual-path CSV ingestion pipeline:
     1. Parsing: Parse CSV, sanitize column headers, infer PostgreSQL data types.
@@ -30,6 +32,7 @@ async def process_csv_document(
     3. Path A (Semantic Search): Serialize rows into natural language sentences, batch embed (384-dim), store in chunks table.
     4. Insights: Save the row count, totals and averages for the dashboard cards.
     5. Done: Register table metadata in csv_tables and update document status.
+    Returns whether it worked. It never raises.
     """
     dynamic_table_name = f"csv_doc_{document_id.replace('-', '')}"
     registered = False
@@ -43,7 +46,7 @@ async def process_csv_document(
         )
 
         col_defs, parsed_rows, serialized_sentences = await asyncio.to_thread(
-            parse_csv_bytes, csv_bytes
+            parse_csv_bytes, csv_bytes, limits.max_rows
         )
         total_rows = len(parsed_rows)
 
@@ -200,29 +203,14 @@ async def process_csv_document(
             total_chunks=total_rows,
         )
         logger.info(f"CSV Document {document_id} ({filename}) ingested successfully into table {dynamic_table_name}.")
+        return True
 
     except Exception as e:
-        error_msg = str(e)
-        logger.error(f"Error ingesting CSV document {document_id}: {error_msg}", exc_info=True)
         if not registered:
             # Deleting the document finds its table through csv_tables, so this one would stay for ever
             try:
                 await db.execute(f'DROP TABLE IF EXISTS "{dynamic_table_name}";')
             except Exception as drop_error:
                 logger.error(f"Could not drop CSV table {dynamic_table_name}: {drop_error}")
-        try:
-            await db.execute(
-                "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;",
-                error_msg,
-                UUID(document_id),
-            )
-        except Exception:
-            pass
-
-        await job_manager.emit_event(
-            job_id=job_id,
-            stage="failed",
-            progress_percent=100,
-            message=f"CSV ingestion failed: {error_msg}",
-            error=error_msg,
-        )
+        await fail_document(document_id, job_id, e)
+        return False

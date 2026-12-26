@@ -1,4 +1,5 @@
 """Key metrics for the dashboard cards. Every value is copied from the source or calculated in SQL."""
+import asyncio
 import json
 import logging
 import re
@@ -15,6 +16,7 @@ logger = logging.getLogger("uvicorn.error")
 
 MAX_INSIGHTS = 6
 SNIPPET_CHARS = 280
+AI_TIMEOUT_SECONDS = 60  # other uploads wait for this one
 
 # Header words for numbers that mean nothing when added up or averaged
 SKIPPED_NAME_PARTS = {"id", "year", "zip", "phone", "code"}
@@ -164,11 +166,12 @@ RULES:
 Sources:
 {sources}
 """
-        insights = parse_pdf_insights(await generate_llm_text(prompt), selected)
+        reply = await asyncio.wait_for(generate_llm_text(prompt), AI_TIMEOUT_SECONDS)
+        insights = parse_pdf_insights(reply, selected)
         await _replace_insights(document_id, collection_id, "pdf", insights)
         return len(insights)
     except Exception as e:
-        logger.error(f"Could not create insights for PDF {document_id}: {e}")
+        logger.error(f"Could not create insights for PDF {document_id}: {e!r}")
         return 0
 
 

@@ -2,10 +2,12 @@ import io
 import logging
 import os
 import shutil
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 import fitz  # PyMuPDF
 import pytesseract
 from PIL import Image
+
+from app.services.ingest_queue import IngestError
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -35,7 +37,7 @@ class ExtractedChunk:
         self.content = content
 
 
-def extract_pdf_text_by_pages(pdf_bytes: bytes) -> List[ExtractedPage]:
+def extract_pdf_text_by_pages(pdf_bytes: bytes, max_pages: Optional[int] = None) -> List[ExtractedPage]:
     """
     Extract clean text per page from a PDF file using PyMuPDF (fitz).
     If page text is sparse/empty (e.g. scanned image, diagram, cover or non-selectable text),
@@ -44,6 +46,8 @@ def extract_pdf_text_by_pages(pdf_bytes: bytes) -> List[ExtractedPage]:
     """
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     pages: List[ExtractedPage] = []
+    if max_pages is not None and len(doc) > max_pages:
+        raise IngestError(f"Without an account, a PDF can have up to {max_pages:,} pages.")
 
     for page_idx in range(len(doc)):
         page = doc[page_idx]

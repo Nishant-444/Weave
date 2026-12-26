@@ -233,8 +233,9 @@ class OwnerTests(OwnershipCase):
         self.assertIn("UNION SELECT 'csv_doc_' || replace(id::text, '-', '') FROM documents", query)
 
     def test_upload_goes_to_the_requested_collection(self):
-        with patch.object(ingest.asyncio, "create_task"):
-            self.fetch_one.side_effect = [{"id": UUID(COLLECTION)}, {"id": UUID(DOCUMENT)}]
+        self.conn.fetchval.return_value = 0
+        self.conn.fetchrow.return_value = {"id": UUID(DOCUMENT)}
+        with patch.object(ingest.ingest_queue, "submit"):
             response = self.client.post("/upload", data={"collection_id": COLLECTION}, files=CSV)
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json()["collection_id"], COLLECTION)
