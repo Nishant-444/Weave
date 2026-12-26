@@ -15,9 +15,11 @@
 Start the backend with `LOCAL_USER_ID=user_eval`, so that no sign-in is needed. Set it only for that process, not in `.env`:
 
 ```bash
-LOCAL_USER_ID=user_eval uv run uvicorn app.main:app --port 8001
-# PowerShell: $env:LOCAL_USER_ID="user_eval"; uv run uvicorn app.main:app --port 8001
+LOCAL_USER_ID=user_eval QUESTIONS_PER_USER_DAY=0 AI_REQUESTS_PER_DAY=0 AI_REQUESTS_PER_MINUTE=0 uv run uvicorn app.main:app --port 8001
+# PowerShell: $env:LOCAL_USER_ID="user_eval"; $env:QUESTIONS_PER_USER_DAY=0; $env:AI_REQUESTS_PER_DAY=0; $env:AI_REQUESTS_PER_MINUTE=0; uv run uvicorn app.main:app --port 8001
 ```
+
+The zeros turn Weave's own limits off, which would otherwise stop the run partway. Gemini's limits still apply.
 
 Then run this from `backend/`:
 
