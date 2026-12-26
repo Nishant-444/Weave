@@ -23,7 +23,7 @@ from app.api import api_router
 from app.core.auth import warn_about_sign_in
 from app.core.config import get_settings
 from app.core.database import db
-from app.core.demo import DemoModeMiddleware
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.errors import Refused
 from app.core.guests import clean_up_hourly
 from app.core.usage import LimitReached
@@ -72,8 +72,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# read-only demo mode, added before CORS so that blocked responses still get CORS headers
-app.add_middleware(DemoModeMiddleware)
+# added before CORS, so that refused requests still get CORS headers
+app.add_middleware(BodyLimitMiddleware)
 
 # cors middleware
 app.add_middleware(

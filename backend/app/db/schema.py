@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS insights (
         REFERENCES documents(id, collection_id) ON DELETE CASCADE
 );
 
--- 8. Counts per day for the limits in core/usage.py. usage_daily held the counts of the old demo mode.
+-- 8. Counts per day for the limits in core/usage.py. They replace usage_daily.
 DROP TABLE IF EXISTS usage_daily;
 CREATE TABLE IF NOT EXISTS usage_counts (
     day DATE NOT NULL,

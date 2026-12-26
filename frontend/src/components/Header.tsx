@@ -11,12 +11,10 @@ interface HeaderProps {
   onOpenNewCollection: () => void;
   onClearChat: () => void;
   canClearChat: boolean;
-  demoMode: boolean;
   canEdit: boolean;
   account?: React.ReactNode; // the account menu, when someone is signed in
 }
 
-const REPOSITORY_URL = "https://github.com/Nishant-444/Weave";
 
 export const Header: React.FC<HeaderProps> = ({
   collections,
@@ -25,7 +23,6 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNewCollection,
   onClearChat,
   canClearChat,
-  demoMode,
   canEdit,
   account,
 }) => {
@@ -44,21 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Badge variant="outline" className="text-[10px] font-medium text-muted-foreground px-1.5 py-0">
               v1.0
             </Badge>
-            {demoMode && (
-              <>
-                <Badge variant="secondary" className="text-[10px] font-medium px-1.5 py-0">
-                  Read-only demo
-                </Badge>
-                <a
-                  href={REPOSITORY_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                >
-                  GitHub
-                </a>
-              </>
-            )}
+
           </div>
         </div>
 

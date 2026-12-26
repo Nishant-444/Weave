@@ -3,7 +3,12 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
+
+
+class SecretTests(unittest.TestCase):
+    def test_database_password_is_not_printed_with_settings(self):
+        self.assertNotIn("database_url", repr(get_settings()))
 
 
 class CorsOriginsTests(unittest.TestCase):

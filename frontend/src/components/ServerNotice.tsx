@@ -15,7 +15,7 @@ export const ServerNotice: React.FC<ServerNoticeProps> = ({ state, onRetry }) =>
     {state === "waking" ? (
       <>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        <span>Waking the demo server. This can take about a minute.</span>
+        <span>Waking the server. This can take about a minute.</span>
       </>
     ) : (
       <>
