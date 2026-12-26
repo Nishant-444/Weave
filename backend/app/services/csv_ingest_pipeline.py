@@ -6,6 +6,7 @@ from uuid import UUID
 
 from app.core.config import get_settings
 from app.core.database import db
+from app.db.sql_roles import grant_table
 from app.services.csv_parser import parse_csv_bytes
 from app.services.embedding import embedding_service
 from app.services.insights import save_csv_insights
@@ -30,6 +31,8 @@ async def process_csv_document(
     4. Insights: Save the row count, totals and averages for the dashboard cards.
     5. Done: Register table metadata in csv_tables and update document status.
     """
+    dynamic_table_name = f"csv_doc_{document_id.replace('-', '')}"
+    registered = False
     try:
         # --- Stage 1: Parsing ---
         await job_manager.emit_event(
@@ -59,9 +62,6 @@ async def process_csv_document(
             message=f"Creating typed PostgreSQL table for '{filename}' ({total_rows} rows)...",
             total_pages=total_rows,
         )
-
-        clean_doc_id = document_id.replace("-", "")
-        dynamic_table_name = f"csv_doc_{clean_doc_id}"
 
         # Build CREATE TABLE DDL
         col_ddl_parts = [
@@ -98,23 +98,29 @@ async def process_csv_document(
 
         await db.execute_many(insert_sql, batch_records)
 
-        # Register table in csv_tables registry
+        # Register table in csv_tables registry, and let the collection's role read it
         col_defs_json = json.dumps([c.model_dump() for c in col_defs])
-        await db.execute(
-            """
-            INSERT INTO csv_tables (document_id, collection_id, table_name, row_count, column_definitions)
-            VALUES ($1, $2, $3, $4, $5::jsonb)
-            ON CONFLICT (document_id) DO UPDATE 
-            SET table_name = EXCLUDED.table_name,
-                row_count = EXCLUDED.row_count,
-                column_definitions = EXCLUDED.column_definitions;
-            """,
-            UUID(document_id),
-            UUID(collection_id),
-            dynamic_table_name,
-            total_rows,
-            col_defs_json,
-        )
+        async with db.transaction() as conn:
+            # Waits for a deletion of the collection at the same moment, or makes it wait,
+            # so that the deletion never misses this table
+            await conn.execute("SELECT 1 FROM collections WHERE id = $1 FOR NO KEY UPDATE;", UUID(collection_id))
+            await conn.execute(
+                """
+                INSERT INTO csv_tables (document_id, collection_id, table_name, row_count, column_definitions)
+                VALUES ($1, $2, $3, $4, $5::jsonb)
+                ON CONFLICT (document_id) DO UPDATE 
+                SET table_name = EXCLUDED.table_name,
+                    row_count = EXCLUDED.row_count,
+                    column_definitions = EXCLUDED.column_definitions;
+                """,
+                UUID(document_id),
+                UUID(collection_id),
+                dynamic_table_name,
+                total_rows,
+                col_defs_json,
+            )
+            await grant_table(conn, UUID(collection_id), dynamic_table_name)
+        registered = True
 
         # --- Stage 3: Path A - Row Serialization & Batch Embeddings ---
         await job_manager.emit_event(
@@ -198,6 +204,12 @@ async def process_csv_document(
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Error ingesting CSV document {document_id}: {error_msg}", exc_info=True)
+        if not registered:
+            # Deleting the document finds its table through csv_tables, so this one would stay for ever
+            try:
+                await db.execute(f'DROP TABLE IF EXISTS "{dynamic_table_name}";')
+            except Exception as drop_error:
+                logger.error(f"Could not drop CSV table {dynamic_table_name}: {drop_error}")
         try:
             await db.execute(
                 "UPDATE documents SET status = 'failed', error = $1 WHERE id = $2;",

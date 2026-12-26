@@ -27,11 +27,12 @@ class DeleteCollectionTests(unittest.IsolatedAsyncioTestCase):
             await collections.delete_collection(collection_id=COLLECTION_ID)
         return [call.args for call in self.conn.execute.call_args_list]
 
-    async def test_drops_csv_tables_then_collection(self):
+    async def test_deleting_a_collection_drops_its_role(self):
         statements = await self.delete({"name": "Sales"}, tables=["csv_doc_a", "csv_doc_b"])
         self.assertEqual(statements, [
             ('DROP TABLE IF EXISTS "csv_doc_a";',),
             ('DROP TABLE IF EXISTS "csv_doc_b";',),
+            ('DROP ROLE IF EXISTS "weave_c_11111111111111111111111111111111";',),
             ("DELETE FROM collections WHERE id = $1;", UUID(COLLECTION_ID)),
         ])
 

@@ -6,6 +6,7 @@ from typing import List, Optional, Tuple
 from uuid import UUID
 
 from app.core.database import db
+from app.db.sql_roles import role_name
 from app.llm import generate_llm_text
 from app.models.csv_table import ColumnDefinition
 from app.services.pdf_parser import ExtractedChunk
@@ -177,8 +178,9 @@ async def save_csv_insights(
     """Save a CSV's row count, totals and averages, without an LLM. Returns 0 on failure."""
     try:
         insights = []
+        role = role_name(UUID(collection_id))
         for metric, sql in csv_insight_queries(table, columns):
-            value = (await db.fetch_all_readonly(sql))[0]["value"]
+            value = (await db.fetch_all_readonly(sql, role))[0]["value"]
             if value is None:
                 continue
             insights.append({
