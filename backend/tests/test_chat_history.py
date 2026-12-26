@@ -44,7 +44,8 @@ class ChatCase(unittest.IsolatedAsyncioTestCase):
         self.standalone_query = None  # the rewritten question, when it differs
         for target, name, mock in [
             (chat, "get_collection", AsyncMock(return_value={"id": UUID(COLLECTION)})),
-            (chat, "claim_chat_request", AsyncMock()),
+            (chat, "claim_question", AsyncMock()),
+            (chat, "return_question", AsyncMock()),
             (chat, "route_query", self.route_query),
             (chat, "stream_semantic_rag", AsyncMock(side_effect=self.answer)),
             (db, "fetch_all", self.fetch_all),
@@ -197,7 +198,7 @@ class HistoryTests(ChatCase):
         with self.assertLogs("uvicorn.error", level="ERROR"), self.assertRaises(chat.HTTPException) as raised:
             await self.ask()
         self.assertEqual(raised.exception.status_code, 500)
-        chat.claim_chat_request.assert_not_called()
+        chat.claim_question.assert_not_called()
 
 
 class QueryTests(ChatCase):

@@ -16,6 +16,8 @@ class ChatErrorTests(unittest.IsolatedAsyncioTestCase):
         for name, mock in {
             "get_collection": AsyncMock(return_value={"id": UUID(COLLECTION_ID)}),
             "recent_history": AsyncMock(return_value=[]),
+            "claim_question": AsyncMock(),
+            "return_question": AsyncMock(),
             "save_exchange": AsyncMock(),
         }.items():
             patcher = patch.object(chat, name, mock)

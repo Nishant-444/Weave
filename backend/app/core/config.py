@@ -29,6 +29,16 @@ class Settings(BaseSettings):
     demo_mode: bool = Field(default=False, description="Read-only public demo: blocks every change")
     chat_daily_limit: int = Field(default=100, ge=1, description="Demo mode: questions per day, for all visitors together")
     chat_minute_limit: int = Field(default=10, ge=1, description="Demo mode: questions per minute, for all visitors together")
+
+    # limits, where 0 turns one off. Days follow Pacific time.
+    questions_per_user_day: int = Field(default=50, ge=0, description="Questions per user per day")
+    questions_per_guest: int = Field(default=3, ge=0, description="Questions per guest, in total")
+    ai_requests_per_day: int = Field(default=450, ge=0, description="AI requests per day, for everyone together")
+    guest_ai_requests_per_day: int = Field(default=200, ge=0, description="How many of those guests can use together")
+    ai_requests_per_minute: int = Field(default=12, ge=0, description="AI requests per minute, for everyone together")
+    guest_uploads_per_day: int = Field(default=20, ge=0, description="Uploads per day, for all guests together")
+    documents_per_user: int = Field(default=50, ge=0, description="Documents per user")
+
     max_upload_mb: int = Field(default=20, ge=1, description="Largest accepted upload in MB")
     database_url: str = Field(
         repr=False,  # holds the password

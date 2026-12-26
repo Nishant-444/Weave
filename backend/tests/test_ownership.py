@@ -78,7 +78,7 @@ class OwnershipCase(unittest.TestCase):
             (db, "execute", self.execute),
             (db, "transaction", transaction),
             (chat, "route_query", self.route_query),
-            (chat, "claim_chat_request", self.claim),
+            (chat, "claim_question", self.claim),
             (ingest, "process_csv_document", self.start_csv),
             (get_settings(), "local_user_id", None),  # the local .env may set it
         ]:
