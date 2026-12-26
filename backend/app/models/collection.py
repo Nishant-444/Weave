@@ -17,3 +17,4 @@ class CollectionResponse(CollectionBase):
     id: str = Field(..., description="Unique collection UUID")
     created_at: datetime = Field(..., description="Creation timestamp")
     document_count: int = Field(default=0, description="Number of documents in this collection")
+    is_sample: bool = Field(default=False, description="Everyone can read it, and nobody can change it")

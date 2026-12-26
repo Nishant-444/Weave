@@ -127,7 +127,18 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 10. Indexes for performance
+-- 10. People trying Weave without an account. They own collections and messages as 'guest_<id>'.
+CREATE TABLE IF NOT EXISTS guests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    token_hash TEXT NOT NULL UNIQUE, -- SHA-256. The token itself is only in the guest's browser.
+    questions_used INT NOT NULL DEFAULT 0,
+    uploads_used INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    claimed_by TEXT -- the user who signed up and got the guest's data
+);
+
+-- 11. Indexes for performance
 
 CREATE INDEX IF NOT EXISTS idx_documents_collection_id ON documents(collection_id);
 CREATE INDEX IF NOT EXISTS idx_doc_pages_doc_page ON document_pages(document_id, page_num);
@@ -140,7 +151,9 @@ CREATE INDEX IF NOT EXISTS idx_insights_col ON insights(collection_id);
 CREATE INDEX IF NOT EXISTS idx_insights_doc ON insights(document_id);
 CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(collection_id, owner_id, position);
 
--- 11. HNSW Cosine vector index on chunks
+CREATE INDEX IF NOT EXISTS idx_messages_owner ON messages(owner_id);
+
+-- 12. HNSW Cosine vector index on chunks
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw 
 ON chunks USING hnsw (embedding vector_cosine_ops);
 """

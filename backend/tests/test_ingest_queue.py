@@ -8,6 +8,7 @@ import fitz
 from fastapi.testclient import TestClient
 
 from app.api import ingest
+from app.core import usage
 from app.core.config import get_settings
 from app.core.usage import LimitReached
 from app.main import app
@@ -254,6 +255,25 @@ class PipelineTests(PipelineCase):
         self.assertIn("TimeoutError", logs.output[0])
 
 
+class GiveBackTests(PipelineCase):
+    async def test_failed_guest_upload_is_given_back(self):
+        """Before the page is told, because it then asks how many uploads are left."""
+        stage_then = []
+
+        async def execute(sql, *args):
+            if sql == usage.RETURN_GUEST_UPLOAD_SQL:
+                self.assertEqual(args, (UUID(DOCUMENT),))
+                stage_then.append(self.jobs.jobs[self.job_id].stage)
+
+        self.execute.side_effect = execute
+        with self.assertLogs("uvicorn.error", level="ERROR"):
+            await self.process("csv", b"x\n")
+        self.assertEqual(stage_then, ["parsing"])
+        # A finished one is not
+        await self.process("csv", b"x\n1\n")
+        self.assertEqual(len(stage_then), 1)
+
+
 class InterruptedTests(PipelineCase):
     async def fail_interrupted(self, *documents):
         self.db.fetch_all = AsyncMock(return_value=[
@@ -278,6 +298,11 @@ class InterruptedTests(PipelineCase):
         statements = [s[0] for s in self.statements()]
         self.assertEqual([s for s in statements if "DROP" in s], [f'DROP TABLE IF EXISTS "csv_doc_{UUID(int=2).hex}";'])
         self.assertIn("DELETE FROM csv_tables WHERE document_id = $1;", statements)
+
+    async def test_guest_gets_their_upload_back(self):
+        await self.fail_interrupted((1, "pdf"))
+        given_back = [c.args for c in self.conn.execute.await_args_list if c.args[0] == usage.RETURN_GUEST_UPLOAD_SQL]
+        self.assertEqual(given_back, [(usage.RETURN_GUEST_UPLOAD_SQL, UUID(int=1))])
 
     async def test_one_failure_does_not_stop_the_rest(self):
         async def execute(sql, *args):

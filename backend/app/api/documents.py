@@ -163,7 +163,7 @@ async def get_csv_preview(
 @router.delete("/document/{document_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete document")
 async def delete_document(document_id: str, caller: Caller = Depends(current_caller)) -> None:
     """Delete a document, cascade deleting pages/chunks and dropping any dynamic CSV table."""
-    doc = await get_document(document_id, caller)
+    doc = await get_document(document_id, caller, write=True)
 
     async with db.transaction() as conn:
         # A CSV being registered at the same moment waits for this, or this waits for it

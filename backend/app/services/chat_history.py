@@ -23,12 +23,18 @@ WHERE collection_id = $1 AND owner_id = $2
 ORDER BY position DESC LIMIT $3;
 """
 
-# One statement, so that both are saved or neither is
+# One statement, so that both are saved or neither is. A guest may have signed up while the answer was written:
+# the messages then belong to the account. The lock makes this wait for a claim that is running, or it for this.
 SAVE_SQL = """
+WITH guest AS (
+    SELECT claimed_by FROM guests
+    WHERE id = CASE WHEN starts_with($2, 'guest_') THEN substr($2, 7)::uuid END
+    FOR SHARE
+)
 INSERT INTO messages (collection_id, owner_id, role, content, route, route_reason, searched_for, citations)
 VALUES
-    ($1, $2, 'user', $3, NULL, NULL, NULL, '[]'::jsonb),
-    ($1, $2, 'assistant', $4, $5, $6, $7, $8::jsonb);
+    ($1, COALESCE((SELECT claimed_by FROM guest), $2), 'user', $3, NULL, NULL, NULL, '[]'::jsonb),
+    ($1, COALESCE((SELECT claimed_by FROM guest), $2), 'assistant', $4, $5, $6, $7, $8::jsonb);
 """
 
 

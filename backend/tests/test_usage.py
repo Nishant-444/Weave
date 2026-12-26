@@ -111,6 +111,23 @@ class ChatLimitTests(UsageCase):
             clock.return_value = 1060.0
             self.assertEqual(self.ask().status_code, 200)
 
+    def test_guest_question_limit(self):
+        sign_in(self, GUEST)
+        self.assertEqual([self.ask().status_code for _ in range(3)], [200, 200, 200])
+        self.route_query.reset_mock()
+        self.assert_refused(self.ask(), "guest_questions", "Sign up free to keep this chat and ask more.")
+        self.route_query.assert_not_called()
+        self.assertEqual(self.usage.counts, {})  # a guest has no daily limit of their own
+        self.settings(questions_per_guest=0)
+        self.assertEqual(self.ask().status_code, 200)
+
+    def test_failed_guest_question_is_given_back(self):
+        sign_in(self, GUEST)
+        self.tokens = [RuntimeError("AI down")]
+        with self.assertLogs("uvicorn.error", level="ERROR"):
+            self.ask()
+        self.assertEqual(self.usage.guest["questions_used"], 0)
+
     def test_failed_question_is_given_back(self):
         with self.subTest("before streaming"), self.assertLogs("uvicorn.error", level="ERROR"):
             self.route_query.side_effect = RuntimeError("AI down")
@@ -181,6 +198,18 @@ class ChatLimitTests(UsageCase):
                 # Without this header the browser hides the message from the page
                 self.assertIn("access-control-allow-origin", response.headers)
                 self.assertIn("db.internal refused", "\n".join(logs.output))
+
+
+class GuestClaimSqlTests(unittest.TestCase):
+    def test_guest_limits_are_claimed_in_one_statement(self):
+        """Parallel requests cannot exceed the limit, and an expired or claimed guest gets nothing."""
+        for column, sql in [
+            ("questions_used", usage.CLAIM_GUEST_QUESTION_SQL), ("uploads_used", usage.CLAIM_GUEST_UPLOAD_SQL),
+        ]:
+            with self.subTest(column):
+                self.assertTrue(sql.strip().startswith(f"UPDATE guests SET {column} = {column} + 1"))
+                for condition in (f"{column} < $2", "expires_at > NOW()", "claimed_by IS NULL", "RETURNING"):
+                    self.assertIn(condition, sql)
 
 
 class SettingTests(UsageCase):

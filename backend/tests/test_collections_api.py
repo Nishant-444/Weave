@@ -13,7 +13,8 @@ class DeleteCollectionTests(unittest.IsolatedAsyncioTestCase):
         """Delete a collection from a fake database, and return the statements that were run."""
         conn, transaction = fake_transaction(fetch=[{"table_name": t} for t in tables])
         with (
-            patch.object(collections.db, "fetch_one", AsyncMock(return_value={"id": UUID(COLLECTION_ID), "name": name})),
+            patch.object(collections.db, "fetch_one", AsyncMock(
+                return_value={"id": UUID(COLLECTION_ID), "name": name, "is_sample": False})),
             patch.object(collections.db, "transaction", transaction),
         ):
             await collections.delete_collection(collection_id=COLLECTION_ID, caller=OWNER)
