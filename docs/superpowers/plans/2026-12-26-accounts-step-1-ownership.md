@@ -38,6 +38,7 @@
 - **Deleting while a CSV is processed:** registering a CSV, deleting a document and deleting a collection all lock the collection first. A CSV table is dropped after any failure before it is registered, not only a foreign key error.
 - **The database role is weaker than the spec says.** Tested on the real database: SQL that calls `set_config('role', 'none', true)` leaves the role, and can then read everything through `query_to_xml`. So the SQL check must hold on its own until step 4 closes this properly.
 - **The SQL check had a hole**, found by the independent review. sqlglot writes the checked SQL again, and a name written as a string (`AS $$a, set_config(...)$$`) came back as live SQL. The guard now refuses such names and `OPERATOR(...)`, and checks the exact text that will run a second time.
+- **Smaller review findings, also fixed:** missing access to older CSVs is repaired at every start; deleting also removes the table of a CSV whose loading was interrupted; a warning appears when `LOCAL_USER_ID` replaces Clerk; the upload progress card goes away when the connection is lost; `pnpm lint` now checks the code.
 - **PostgreSQL 16 or later is required**, because `GRANT ... WITH SET` is always used.
 - **`azp`:** a token that names a site is refused when `CLERK_AUTHORIZED_PARTIES` is empty.
 - **The page** also shows a message when Clerk does not load, and the "did not respond" notice when the chat list cannot be loaded. `DocumentList.tsx` changed too, for the word "chat".

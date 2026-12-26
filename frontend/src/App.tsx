@@ -202,16 +202,23 @@ export function App({ account }: { account?: ReactNode }) {
 
   /** Show live progress until the file is processed, or the server stops sending. */
   const followProgress = async (jobId: string) => {
-    const response = await request(`/ingest/progress/${jobId}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    for await (const { event, data } of readEvents(response)) {
-      if (event !== "progress") continue;
-      const progress: JobProgressEvent = JSON.parse(data);
-      setActiveJob(progress);
-      if (progress.stage === "done" || progress.stage === "failed") {
-        setTimeout(() => setActiveJob(null), 5000);
-        return;
+    let finished = false;
+    try {
+      const response = await request(`/ingest/progress/${jobId}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      for await (const { event, data } of readEvents(response)) {
+        if (event !== "progress") continue;
+        const progress: JobProgressEvent = JSON.parse(data);
+        setActiveJob(progress);
+        if (progress.stage === "done" || progress.stage === "failed") {
+          finished = true;
+          setTimeout(() => setActiveJob(null), 5000);
+          return;
+        }
       }
+    } finally {
+      // The connection was lost, so the last stage would stay on screen
+      if (!finished) setActiveJob(null);
     }
   };
 

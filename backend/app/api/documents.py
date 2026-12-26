@@ -168,8 +168,13 @@ async def delete_document(document_id: str, caller: Caller = Depends(current_cal
     async with db.transaction() as conn:
         # A CSV being registered at the same moment waits for this, or this waits for it
         await conn.execute("SELECT 1 FROM collections WHERE id = $1 FOR NO KEY UPDATE;", doc["collection_id"])
-        # A CSV has its own table, which the cascade below does not reach
-        table_name = await conn.fetchval("SELECT table_name FROM csv_tables WHERE document_id = $1;", doc["id"])
-        if table_name:
-            await conn.execute(f'DROP TABLE IF EXISTS "{table_name}";')
+        # A CSV has its own table, which the cascade below does not reach.
+        # If the server stopped while loading the CSV, its table is not in csv_tables.
+        tables = await conn.fetch(
+            "SELECT table_name FROM csv_tables WHERE document_id = $1 "
+            "UNION SELECT 'csv_doc_' || replace(id::text, '-', '') FROM documents WHERE id = $1 AND type = 'csv';",
+            doc["id"],
+        )
+        for table in tables:
+            await conn.execute(f'DROP TABLE IF EXISTS "{table["table_name"]}";')
         await conn.execute("DELETE FROM documents WHERE id = $1;", doc["id"])

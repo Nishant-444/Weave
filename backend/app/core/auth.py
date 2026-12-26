@@ -90,11 +90,16 @@ class CallerFirstRoute(APIRoute):
         return check_caller_first
 
 
-def warn_if_nobody_can_sign_in() -> None:
+def warn_about_sign_in() -> None:
     settings = get_settings()
     has_clerk = settings.clerk_jwt_key and settings.clerk_issuer and settings.clerk_authorized_parties
     if not has_clerk and not settings.local_user_id:
         logger.warning(
             "Nobody can sign in. Set CLERK_JWT_KEY, CLERK_ISSUER and CLERK_AUTHORIZED_PARTIES, "
             "or LOCAL_USER_ID for local use without Clerk."
+        )
+    if has_clerk and settings.local_user_id:
+        logger.warning(
+            "LOCAL_USER_ID is set, so Clerk is not used: everyone who opens Weave shares the chats of "
+            f"{settings.local_user_id}. Remove it to use Clerk."
         )

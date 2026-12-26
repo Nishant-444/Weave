@@ -217,6 +217,19 @@ class OwnerTests(OwnershipCase):
         self.assertEqual(self.client.delete(f"/document/{DOCUMENT}").status_code, 204)
         self.assertEqual(self.client.delete(f"/collections/{COLLECTION}").status_code, 204)
 
+    def test_deleting_a_document_drops_its_csv_table(self):
+        self.conn.fetch.return_value = [{"table_name": "csv_doc_a"}]
+        self.assertEqual(self.client.delete(f"/document/{DOCUMENT}").status_code, 204)
+        self.assertEqual([call.args for call in self.conn.execute.call_args_list], [
+            # A CSV being registered at the same moment waits for this lock
+            ("SELECT 1 FROM collections WHERE id = $1 FOR NO KEY UPDATE;", UUID(COLLECTION)),
+            ('DROP TABLE IF EXISTS "csv_doc_a";',),
+            ("DELETE FROM documents WHERE id = $1;", UUID(DOCUMENT)),
+        ])
+        # A restart while a CSV is loading leaves its table out of csv_tables
+        query = self.conn.fetch.call_args.args[0]
+        self.assertIn("UNION SELECT 'csv_doc_' || replace(id::text, '-', '') FROM documents", query)
+
     def test_upload_goes_to_the_requested_collection(self):
         with patch.object(ingest.asyncio, "create_task"):
             self.fetch_one.side_effect = [{"id": UUID(COLLECTION)}, {"id": UUID(DOCUMENT)}]
