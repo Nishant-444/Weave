@@ -8,13 +8,13 @@
 
 **Tech Stack:** Vercel, Render, Neon, Clerk, Gemini, Groq
 
-**Spec:** `docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md` ("Before launch"). Replaces `2026-12-23-part-5-going-live.md`.
+**Spec:** `docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md` ("Before launch").
 
-**Needs:** steps 1 to 3 finished. Steps marked **(you)** need your accounts, money or a decision.
+**Needs:** steps 1 to 3, which are finished. Their plans are in the Git history. Steps marked **(you)** need your accounts, money or a decision.
 
 ## Order of work
 
-Nishant decided on 2026-12-26 to leave deployment out for now. The code is done first: the known problems below, then Tasks 1, 1b and 2. Later: "Decisions needed first", Task 3 with the privacy page and `render.yaml`, and Task 4.
+Nishant decided on 2026-12-26 to leave deployment out for now. The code is done first: the known problems below, then Tasks 1, 1b and 2. All of that is done. Later: "Decisions needed first", Task 3 with the privacy page and `render.yaml`, and Task 4.
 
 ## Built differently from this plan
 
@@ -46,7 +46,12 @@ Found by the review of step 3, and fixed after it:
 
 ## Global Constraints
 
-- The Global Constraints of step 1 apply, except the rule about pushing.
+- No RAG frameworks and no ORM. Tests use `unittest`, with no network or database.
+- Backend tests, from `backend/`: `.venv\Scripts\python.exe -m unittest discover -s tests -t .`
+- Frontend checks, from `frontend/`: `pnpm lint` and `pnpm build`.
+- Commit directly to `main`. Never commit `backend/.env`, or print its values. Keep CRLF line endings in Python files.
+- Someone else's ID gives 404, exactly like an ID that does not exist. An invalid token gives 401.
+- Every task: write the tests, see them fail, implement, see all tests pass, commit.
 - Production never shares a database, Google project, API key or Clerk instance with development.
 - Secrets are entered in each service's dashboard, never committed.
 - The free Render server has 512 MB and 0.1 CPU, and sleeps after 15 idle minutes.
@@ -99,9 +104,9 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 
 - [ ] **Step 1: `render.yaml`:** remove the demo settings, rename the service `weave-api`, and add the new limits. Mark the Clerk settings, both database addresses (`DATABASE_URL` and `SQL_DATABASE_URL`), API keys and `CORS_ORIGINS` as `sync: false`.
 - [ ] **Step 2: Privacy page**, linked from the upload notice and the footer: what is stored (including chats, whose sources keep a short piece of a document's text after the document is deleted, until the chat is cleared), for how long, who receives the text (Google or Groq, Clerk, Neon, Render, Vercel), how to delete an account, and a contact address that you choose. It must match the Gemini decision above. It is a plain description, not legal advice.
-- [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. It must run PostgreSQL 16 or later. Repeat step 1's database role check there; the database user needs `CREATEROLE`.
+- [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. It must run PostgreSQL 16 or later. The database user needs `CREATEROLE`. Check the roles there, in a transaction that is rolled back: a role that may read one table can read it after `SET LOCAL ROLE`, but gets "permission denied" for a second table and for `documents`.
 - [ ] **Step 4 (you): Google and Groq:** a new Google project and new keys for Weave only, because limits are shared by everything in a project. Check its limits in AI Studio, and adjust `AI_REQUESTS_PER_DAY` and `AI_REQUESTS_PER_MINUTE` to about 90% and 80% of them.
-- [ ] **Step 5 (you): Clerk production:** create the production instance, add its DNS records, and repeat the sign-in settings from step 1. Add a webhook for `user.deleted` to `<Render address>/webhooks/clerk`.
+- [ ] **Step 5 (you): Clerk production:** create the production instance, add its DNS records, and repeat the sign-in settings from development: email and password on, the emailed code required at sign-up, social sign-in off. Check that a password can be reset. Add a webhook for `user.deleted` to `<Render address>/webhooks/clerk`.
 - [ ] **Step 6 (you): Render and Vercel:** create the service from `render.yaml`, import `frontend` into Vercel, add the domain, and choose one main address that the others redirect to. Set `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` to exactly that address.
 - [ ] **Step 7: Load the sample** into the production database from your computer, with `load_sample`.
 - [ ] **Step 8: Commit** `feat: prepare production deployment`
@@ -109,7 +114,7 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 ### Task 4: Check the live site
 
 - [ ] **Step 1: The full path** on a phone and a computer: guest upload, 3 questions, sign up with the emailed code, chat kept, password reset, sign out. Also sign in after asking a question in the sample, and while a large PDF is still processing.
-- [ ] **Step 2: Privacy between people:** repeat step 1's two-account check against the live address.
+- [ ] **Step 2: Privacy between people:** with two accounts on the live address, the second sees none of the first one's chats. With the second account's token, request the first one's collection, document, insights and progress IDs directly: every one gives 404.
 - [ ] **Step 3: Speed and memory:** a 5 MB PDF, a 50-page scanned PDF, and a 5,000-row CSV. Record the times and peak memory. Memory must stay under 512 MB. If processing takes over 3 minutes, or answers over 20 seconds, lower the guest limits or choose a paid server.
 - [ ] **Step 4: Sleep:** leave the page open for 20 minutes, then ask a question.
 - [ ] **Step 5: Delete a test account** in Clerk. Its data must be gone from the database.

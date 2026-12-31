@@ -3,7 +3,7 @@
 [![CI](https://github.com/Nishant-444/Weave/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Nishant-444/Weave/actions/workflows/ci.yml)
 
 **Version:** 1.0.0  
-**Status:** Production-Ready  
+**Status:** Works locally; not deployed yet  
 **Tech Stack:** Python, FastAPI, uv, PostgreSQL, pgvector, React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Google Gemini, Groq, Docker
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)

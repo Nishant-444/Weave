@@ -1,7 +1,7 @@
 # Weave: Roadmap and Part 1 Design
 
 **Date:** 2026-12-23
-**Status:** Parts 1-4 done. Part 5's read-only demo was built but is replaced by accounts (Part 6). Updated 2026-12-26.
+**Status:** Parts 1-4 done. Part 5's read-only demo was built but is replaced by accounts (Part 6). Of Part 6, only the launch is left, and it is on hold. Updated 2026-12-31.
 **Relationship to the PRD:** `docs/PRD.md` covers the original 72-hour build. This document covers what comes next.
 
 ## Intent
@@ -38,15 +38,13 @@ Only unfinished parts have a plan in `docs/superpowers/plans/`. Finished plans a
 | 2. Insights dashboard | Done | Key metrics appear after upload, each linked to its source (PRD 3.4) | Uploading a PDF or CSV shows cards with working citations, using at most 1 LLM request per PDF and none per CSV |
 | 3. Quality checks | Done | About 20 questions with known answers; tests and type checks on GitHub | Score is recorded, and GitHub shows a failure when a test breaks |
 | 4. Better chat | Done | Follow-up questions; keyword plus vector search | Follow-ups work, and the Part 3 score does not drop |
-| 5. Going live | Replaced by Part 6 | Free public read-only demo with usage limits | Never launched. Step 6.3 removes demo mode, and step 6.4 launches |
-| 6.1 Accounts and ownership | In progress | People sign in, and see only their own collections | Another user's ID gives 404 everywhere, and AI-written SQL runs as a restricted role |
+| 5. Going live | Replaced by Part 6 | Free public read-only demo with usage limits | Never launched. Step 6.3 removed demo mode, and step 6.4 launches |
+| 6.1 Accounts and ownership | Done | People sign in, and see only their own collections | Another user's ID gives 404 everywhere, and AI-written SQL runs as a restricted role |
 | 6.2 Saved chats | Done | Chats are still there after a refresh or on another device | A chat looks the same after a refresh, and the evaluation is still 25/25 |
-| 6.3 Guests and limits | Planned | A visitor can try one file without an account | See its plan |
-| 6.4 Launch | Planned | Weave is public | See its plan |
+| 6.3 Guests and limits | Done | A visitor can try one file without an account | Guests get one file and 3 questions, and signing up keeps their chat |
+| 6.4 Launch | On hold | Weave is public | See its plan |
 
 Part 6 is designed in `2026-12-26-accounts-and-chats-design.md`.
-
-**Known issue:** if the demo server falls asleep while the page is open, the next question can hang or fail without the waking notice.
 
 ## Part 1 design
 

@@ -192,7 +192,7 @@ Backend tests use `unittest` with no network or database, as now, so tokens are 
 
 - **Domain:** Nishant needs to own one. Not decided yet.
 - **Privacy:** check the current Gemini and Groq free-tier terms. Free tiers may allow submitted text to be used to improve their products, which matters once strangers upload files. The upload notice must match what the terms say.
-- **Deleting an account** in Clerk does not delete that person's Weave data yet. Add this before inviting real users.
+- **Deleting an account** in Clerk deletes that person's Weave data too, through a webhook that is set up at launch.
 
 ## Left to the builder
 
