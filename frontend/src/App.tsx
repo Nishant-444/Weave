@@ -1,10 +1,11 @@
 import { ReactNode, useCallback, useState, useEffect, useRef } from "react";
-import { MessagesSquare, Plus } from "lucide-react";
+import { AlertCircle, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { IngestionZone } from "@/components/IngestionZone";
 import { DocumentList } from "@/components/DocumentList";
 import { ChatPanel } from "@/components/ChatPanel";
+import { Confirmation, ConfirmDialog } from "@/components/ConfirmDialog";
 import { InsightCards } from "@/components/InsightCards";
 import { CitationModal } from "@/components/CitationModal";
 import { DocumentInspectorModal } from "@/components/DocumentInspectorModal";
@@ -24,6 +25,7 @@ import { Claim, ensureGuest, GUEST_UPLOAD_MB, GuestStatus, guestToken } from "@/
 import { useChat } from "@/hooks/useChat";
 import { waitForServer } from "@/lib/health";
 import { readEvents } from "@/lib/sse";
+import { cn } from "@/lib/utils";
 
 const WAKING_NOTICE_DELAY_MS = 2_500; // an awake server answers sooner, so no notice flashes up
 const DOCUMENTS_RELOAD_MS = 5_000;
@@ -60,8 +62,8 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
   const canEdit = isReady && !activeCollection?.is_sample; // the documents of the chat on screen
   const [loadedDocuments, setLoadedDocuments] = useState<{ collectionId: string; items: DocumentItem[] } | null>(null);
   const documents =
-    loadedDocuments && loadedDocuments.collectionId === activeCollection?.id ? loadedDocuments.items : [];
-  const isProcessing = documents.some((doc) => doc.status === "processing");
+    loadedDocuments && loadedDocuments.collectionId === activeCollection?.id ? loadedDocuments.items : null;
+  const isProcessing = !!documents?.some((doc) => doc.status === "processing");
   const [insights, setInsights] = useState<{ collectionId: string; items: Insight[] } | null>(null);
 
   // The trial. What is left is unknown until the server answers.
@@ -88,8 +90,14 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
 
   // Modals
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
-  const [inspectingDoc, setInspectingDoc] = useState<DocumentItem | null>(null);
+  const [inspecting, setInspecting] = useState<{ document: DocumentItem; page?: number } | null>(null);
   const [isNewCollectionOpen, setIsNewCollectionOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [problem, setProblem] = useState<string | null>(null); // something that failed, until it is closed
+
+  // Small screens show one of the two panes
+  const [pane, setPane] = useState<"chat" | "documents">("chat");
+  useEffect(() => setPane("chat"), [activeCollection?.id]);
 
   // 1. Initial Load: wait for the server, then load collections
   useEffect(() => {
@@ -219,13 +227,13 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
     }
   };
 
-  /** Show why something failed: in the first view, as a reason to sign up, or as an alert. */
+  /** Show why something failed: in the first view, as a reason to sign up, or above the chat. */
   const showError = (err: any, fallback: string) => {
     const message = err instanceof ApiError ? err.message : fallback;
     if (err instanceof ApiError && err.code === "guest_expired") return; // the page starts again
     if (isVisitor && err instanceof ApiError && SIGN_UP_CODES.includes(err.code ?? "")) setSignUpMessage(message);
     else if (isVisitor && !activeCollection) setStartError(message);
-    else alert(message);
+    else setProblem(message);
   };
 
   const handleOpenSample = async () => {
@@ -251,17 +259,16 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
     if (!activeCollection && !isVisitor) return;
     const { signal } = lifetime.current;
     setStartError(null);
+    setProblem(null);
 
-    if (isVisitor) {
-      // Checked here first, because the server stops reading a large file and the browser then shows no reason
-      let problem = null;
-      if (!/\.(pdf|csv)$/i.test(file.name)) problem = "Please choose a PDF or CSV file.";
-      else if (file.size > GUEST_UPLOAD_MB * 1024 * 1024)
-        problem = `The file is too large. Without an account, the limit is ${GUEST_UPLOAD_MB} MB.`;
-      if (problem) {
-        showError(new ApiError(problem), problem);
-        return;
-      }
+    // Checked here first, because the server stops reading a large file and the browser then shows no reason
+    let refusal = null;
+    if (!/\.(pdf|csv)$/i.test(file.name)) refusal = `“${file.name}” is not a PDF or CSV file.`;
+    else if (isVisitor && file.size > GUEST_UPLOAD_MB * 1024 * 1024)
+      refusal = `“${file.name}” is too large. Without an account, the limit is ${GUEST_UPLOAD_MB} MB.`;
+    if (refusal) {
+      showError(new ApiError(refusal), refusal);
+      return;
     }
     setIsUploading(true);
 
@@ -277,7 +284,7 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
         body: formData,
       });
 
-      if (!res.ok) throw await errorFrom(res, "Failed to upload document");
+      if (!res.ok) throw await errorFrom(res, "The file could not be uploaded. Please try again.");
 
       const { job_id: jobId, collection_id: collectionId } = await res.json();
       if (isVisitor) await fetchCollections(collectionId);
@@ -297,7 +304,16 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
       console.error("Upload error:", err);
       setIsUploading(false);
       fetchTrial();
-      showError(err, "Failed to upload document");
+      showError(err, "The file could not be uploaded. Please try again.");
+    }
+  };
+
+  /** Upload files one after another, all to the chat that is on screen now. */
+  const handleUploadFiles = async (files: File[]) => {
+    const { signal } = lifetime.current;
+    for (const file of files) {
+      if (signal.aborted) return;
+      await handleUploadFile(file);
     }
   };
 
@@ -324,33 +340,38 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
   };
 
   // 4. Delete Document Handler
-  const handleDeleteDoc = async (docId: string) => {
-    if (!confirm("Are you sure you want to delete this document and all its chunks/tables?")) {
-      return;
-    }
+  const deleteDocument = async (doc: DocumentItem) => {
+    setProblem(null);
     try {
-      const res = await request(`/document/${docId}`, { method: "DELETE" });
-      if (res.ok && activeCollection) {
-        fetchDocuments(activeCollection.id);
-        fetchInsights(activeCollection.id);
-      }
+      const res = await request(`/document/${doc.id}`, { method: "DELETE" });
+      if (!res.ok) throw await errorFrom(res, `“${doc.filename}” could not be deleted. Please try again.`);
+      fetchDocuments(doc.collection_id);
+      fetchInsights(doc.collection_id);
     } catch (e) {
+      if (lifetime.current.signal.aborted) return;
       console.error("Failed to delete document:", e);
-      if (e instanceof ApiError) showError(e, e.message);
+      showError(e, `“${doc.filename}” could not be deleted. Please try again.`);
     }
   };
 
+  const handleDeleteDoc = (doc: DocumentItem) =>
+    setConfirmation({
+      title: "Delete this document?",
+      message: `“${doc.filename}” will be removed from this chat, and new answers will not use it. This cannot be undone.`,
+      action: "Delete document",
+      onConfirm: () => deleteDocument(doc),
+    });
+
   // 5. Create Collection Handler
-  const handleCreateCollection = async (name: string, description?: string) => {
+  const handleCreateCollection = async (name: string) => {
     const res = await request("/collections", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, description }),
+      body: JSON.stringify({ name }),
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "Failed to create the chat");
+      throw await errorFrom(res, "The chat could not be created. Please try again.");
     }
 
     const newCol: Collection = await res.json();
@@ -359,14 +380,20 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
   };
 
   // 6. Clear Chat Handler
-  const handleClearChat = async () => {
-    if (!confirm("Delete all messages in this chat? Your documents are kept.")) return;
-    try {
-      await chat.clear();
-    } catch (err: any) {
-      alert(err.message);
-    }
-  };
+  const handleClearChat = () =>
+    setConfirmation({
+      title: "Clear all messages?",
+      message: "The questions and answers in this chat will be deleted. Your documents stay. This cannot be undone.",
+      action: "Clear messages",
+      onConfirm: async () => {
+        setProblem(null);
+        try {
+          await chat.clear();
+        } catch (err: any) {
+          setProblem(err.message);
+        }
+      },
+    });
 
   const handleNewChat = () => {
     if (!isVisitor) setIsNewCollectionOpen(true);
@@ -375,8 +402,12 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
     else askToSignUp();
   };
 
+  const citedDocument =
+    selectedCitation && documents?.find((d) => d.id === selectedCitation.document_id && d.status === "completed");
+  const hasNoDocuments = documents?.length === 0;
+
   return (
-    <div className="flex h-screen w-screen flex-col bg-background text-foreground overflow-hidden font-sans">
+    <div className="flex h-dvh w-full flex-col bg-background text-foreground overflow-hidden font-sans">
       {/* Top Navbar */}
       <Header
         collections={collections ?? []}
@@ -393,6 +424,19 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
         <ServerNotice state={serverState} onRetry={retryConnection} />
       )}
 
+      {problem && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/5 px-3 py-1.5 text-sm sm:px-4"
+        >
+          <AlertCircle aria-hidden className="h-4 w-4 shrink-0 text-destructive" />
+          <span className="min-w-0 flex-1 break-words">{problem}</span>
+          <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => setProblem(null)}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
       {isVisitor && !activeCollection && (!isReturning || collections) ? (
         <GuestStart
           notice={guestToken() ? null : notice} // not about a new trial
@@ -403,89 +447,125 @@ export function App({ account, isVisitor = false, notice = null, claim = null }:
           onOpenSample={handleOpenSample}
         />
       ) : collections && !activeCollection ? (
-        <main className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-          <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary">
-            <MessagesSquare className="h-6 w-6" />
-          </div>
-          <h2 className="font-poppins text-lg font-bold">Start your first chat</h2>
-          <p className="max-w-sm text-xs text-muted-foreground">
+        <main className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+          <h1 className="font-poppins text-xl font-semibold">Start your first chat</h1>
+          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             Give it a name, add a PDF or CSV, and ask questions about it.
           </p>
           {isReady && (
-            <Button size="sm" className="mt-3 gap-1 font-poppins text-xs" onClick={() => setIsNewCollectionOpen(true)}>
-              <Plus className="h-3.5 w-3.5" />
-              New chat
-            </Button>
-          )}
-          {collections.some((c) => c.is_sample) && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              No file handy?{" "}
-              <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={handleOpenSample}>
-                Use our sample
-              </button>
-            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button className="gap-1.5" onClick={() => setIsNewCollectionOpen(true)}>
+                <Plus aria-hidden className="h-4 w-4" />
+                New chat
+              </Button>
+              {collections.some((c) => c.is_sample) && (
+                <Button variant="outline" onClick={handleOpenSample}>
+                  Try it with our sample
+                </Button>
+              )}
+            </div>
           )}
         </main>
       ) : (
-      /* Main Two-Pane Workspace. Small screens stack it, with the chat first. */
-      <main className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden">
-        {/* Left Pane: Ingestion & Document Explorer (Fixed Width) */}
-        <div className="order-2 lg:order-1 w-full lg:w-[400px] xl:w-[430px] flex flex-col gap-4 shrink-0 lg:overflow-y-auto">
-          {canEdit && activeCollection && (
-            <IngestionZone
-              onUploadFile={handleUploadFile}
-              activeJob={activeJob}
-              isUploading={isUploading}
-              onBlocked={trial?.uploads_left === 0 ? askToSignUp : undefined}
-            />
-          )}
-          <DocumentList
-            documents={documents}
-            onInspectDoc={setInspectingDoc}
-            onDeleteDoc={handleDeleteDoc}
-            canEdit={canEdit}
-          />
-        </div>
+        /* Two panes side by side. Small screens show one at a time. */
+        <main className="flex min-h-0 flex-1 flex-col gap-3 p-3 lg:flex-row lg:gap-4 lg:p-4">
+          <h1 className="sr-only">{activeCollection?.name ?? "Weave"}</h1>
+          <div role="group" aria-label="View" className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-secondary p-1 lg:hidden">
+            {(["chat", "documents"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={pane === name}
+                onClick={() => setPane(name)}
+                className={cn(
+                  "min-h-10 rounded-md text-sm font-medium transition-colors",
+                  pane === name ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+                )}
+              >
+                {name === "chat" ? "Chat" : `Documents${documents?.length ? ` (${documents.length})` : ""}`}
+              </button>
+            ))}
+          </div>
 
-        {/* Right Pane: Interactive RAG Chat (Fluid) */}
-        <div className="order-1 lg:order-2 flex h-full shrink-0 flex-col gap-4 min-w-0 lg:flex-1 lg:shrink">
-          <InsightCards
-            insights={insights && insights.collectionId === activeCollection?.id ? insights.items : []}
-            onOpen={setSelectedCitation}
-          />
-          <ChatPanel
-            messages={chat.messages}
-            isLoading={chat.isLoading}
-            loadFailed={chat.loadFailed}
-            onReload={chat.reload}
-            onSendMessage={chat.send}
-            onOpenCitation={setSelectedCitation}
-            isStreaming={chat.isStreaming}
-            collectionName={activeCollection?.name ?? ""}
-            isReady={isReady && activeCollection !== null && !chat.isLoading && !chat.loadFailed}
-            isSample={activeCollection?.is_sample ?? false}
-            isWaitingForFile={isProcessing && !documents.some((doc) => doc.status === "completed")}
-            questionsLeft={trial?.questions_left ?? null}
-            onBlocked={trial?.questions_left === 0 ? askToSignUp : undefined}
-          />
-        </div>
-      </main>
+          {/* Left: the documents of this chat */}
+          <div
+            className={cn(
+              "min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-0.5 lg:flex lg:w-[320px] lg:flex-none lg:overflow-visible lg:p-0 xl:w-[360px]",
+              pane === "documents" ? "flex" : "hidden"
+            )}
+          >
+            {/* An empty chat asks for a file in its middle instead, which small screens do not show here */}
+            {canEdit && activeCollection && (
+              <div className={cn(hasNoDocuments && !isUploading && "lg:hidden")}>
+                <IngestionZone
+                  onUploadFiles={handleUploadFiles}
+                  activeJob={activeJob}
+                  isUploading={isUploading}
+                  onBlocked={trial?.uploads_left === 0 ? askToSignUp : undefined}
+                />
+              </div>
+            )}
+            <DocumentList
+              documents={documents}
+              onInspectDoc={(document) => setInspecting({ document })}
+              onDeleteDoc={handleDeleteDoc}
+              canEdit={canEdit}
+            />
+          </div>
+
+          {/* Right: the chat */}
+          <div className={cn("min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex", pane === "chat" ? "flex" : "hidden")}>
+            <InsightCards
+              insights={insights && insights.collectionId === activeCollection?.id ? insights.items : []}
+              onOpen={setSelectedCitation}
+            />
+            <ChatPanel
+              messages={chat.messages}
+              isLoading={chat.isLoading}
+              loadFailed={chat.loadFailed}
+              onReload={chat.reload}
+              onSendMessage={chat.send}
+              onOpenCitation={setSelectedCitation}
+              isStreaming={chat.isStreaming}
+              isReady={isReady && activeCollection !== null && !chat.isLoading && !chat.loadFailed}
+              isSample={activeCollection?.is_sample ?? false}
+              documents={documents}
+              isUploading={isUploading}
+              onUploadFiles={trial?.uploads_left === 0 ? askToSignUp : handleUploadFiles}
+              questionsLeft={trial?.questions_left ?? null}
+              onBlocked={trial?.questions_left === 0 ? askToSignUp : undefined}
+            />
+          </div>
+        </main>
       )}
 
       {/* Modals & Drawers */}
-      <CitationModal
-        citation={selectedCitation}
-        onClose={() => setSelectedCitation(null)}
-      />
-      <DocumentInspectorModal
-        document={inspectingDoc}
-        onClose={() => setInspectingDoc(null)}
-      />
-      <NewCollectionModal
-        isOpen={isNewCollectionOpen}
-        onClose={() => setIsNewCollectionOpen(false)}
-        onCreateCollection={handleCreateCollection}
-      />
+      {selectedCitation && (
+        <CitationModal
+          citation={selectedCitation}
+          onClose={() => setSelectedCitation(null)}
+          onOpenDocument={
+            citedDocument
+              ? () => {
+                  setSelectedCitation(null);
+                  setInspecting({ document: citedDocument, page: selectedCitation.page_num ?? undefined });
+                }
+              : undefined
+          }
+        />
+      )}
+      {inspecting && (
+        <DocumentInspectorModal
+          key={inspecting.document.id}
+          document={inspecting.document}
+          page={inspecting.page}
+          onClose={() => setInspecting(null)}
+        />
+      )}
+      {isNewCollectionOpen && (
+        <NewCollectionModal onClose={() => setIsNewCollectionOpen(false)} onCreateCollection={handleCreateCollection} />
+      )}
+      {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
       {isVisitor && <SignUpPrompt message={signUpMessage} onClose={() => setSignUpMessage(null)} />}
     </div>
   );

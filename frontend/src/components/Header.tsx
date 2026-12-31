@@ -1,7 +1,6 @@
-import React from "react";
-import { Layers, MessagesSquare, Plus, Trash2 } from "lucide-react";
+import { ReactNode } from "react";
+import { Eraser, Layers, MessagesSquare, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Collection } from "@/types";
 
 interface HeaderProps {
@@ -12,11 +11,10 @@ interface HeaderProps {
   onClearChat: () => void;
   canClearChat: boolean;
   canEdit: boolean;
-  account?: React.ReactNode; // the account menu, or the sign-in buttons
+  account?: ReactNode; // the account menu, or the sign-in buttons
 }
 
-
-export const Header: React.FC<HeaderProps> = ({
+export function Header({
   collections,
   activeCollection,
   onSelectCollection,
@@ -25,90 +23,71 @@ export const Header: React.FC<HeaderProps> = ({
   canClearChat,
   canEdit,
   account,
-}) => {
+}: HeaderProps) {
+  const groups = [
+    { label: "Your chats", items: collections.filter((c) => !c.is_sample) },
+    { label: "Sample", items: collections.filter((c) => c.is_sample) },
+  ];
+  const hasSwitcher = collections.length > 0 || canEdit;
+
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-        {/* Brand */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-            <Layers className="h-4 w-4" />
+    <header className="z-30 w-full shrink-0 border-b border-border bg-background">
+      <div className="flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 sm:px-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Layers aria-hidden className="h-4 w-4" />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="font-poppins text-lg font-bold tracking-tight text-foreground">
-              Weave
-            </span>
-            <Badge variant="outline" className="text-[10px] font-medium text-muted-foreground px-1.5 py-0">
-              v1.0
-            </Badge>
-
-          </div>
+          <span className="font-poppins text-lg font-bold tracking-tight">Weave</span>
         </div>
 
-        {/* Center: Chat Switcher */}
-        <div className="flex min-w-0 items-center gap-2">
-          {collections.length > 0 && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
-              <MessagesSquare className="h-3.5 w-3.5 shrink-0 text-foreground" />
-              <span className="hidden font-medium text-foreground sm:inline">Chats:</span>
-              <select
-                aria-label="Chats"
-                value={activeCollection?.id || ""}
-                onChange={(e) => {
-                  const selected = collections.find((c) => c.id === e.target.value);
-                  if (selected) onSelectCollection(selected);
-                }}
-                className="min-w-0 max-w-40 truncate bg-transparent font-medium text-foreground outline-none cursor-pointer hover:underline"
-              >
-                {!activeCollection && (
-                  <option value="" disabled>
-                    Choose a chat
-                  </option>
-                )}
-                {[
-                  { label: "Your chats", items: collections.filter((c) => !c.is_sample) },
-                  { label: "Sample", items: collections.filter((c) => c.is_sample) },
-                ].map(({ label, items }) =>
-                  items.length === 0 ? null : (
-                    <optgroup key={label} label={label} className="bg-popover text-popover-foreground">
-                      {items.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                )}
-              </select>
-            </div>
-          )}
+        {/* The chats. On phones they have a row of their own. */}
+        {hasSwitcher && (
+          <div className="order-last flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto">
+            {collections.length > 0 && (
+              <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-card pl-2.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring md:h-9 md:w-72 md:flex-none">
+                <MessagesSquare aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <select
+                  aria-label="Chat"
+                  value={activeCollection?.id || ""}
+                  onChange={(e) => {
+                    const selected = collections.find((c) => c.id === e.target.value);
+                    if (selected) onSelectCollection(selected);
+                  }}
+                  className="h-full min-w-0 flex-1 cursor-pointer truncate bg-transparent pr-2 text-base font-medium outline-none md:text-sm"
+                >
+                  {!activeCollection && (
+                    <option value="" disabled>
+                      Choose a chat
+                    </option>
+                  )}
+                  {groups.map(({ label, items }) =>
+                    items.length === 0 ? null : (
+                      <optgroup key={label} label={label} className="bg-popover text-popover-foreground">
+                        {items.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  )}
+                </select>
+              </div>
+            )}
+            {canEdit && (
+              <Button variant="outline" onClick={onOpenNewCollection} className="h-10 shrink-0 gap-1.5 px-3 md:h-9">
+                <Plus aria-hidden className="h-4 w-4" />
+                New chat
+              </Button>
+            )}
+          </div>
+        )}
 
-          {canEdit && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenNewCollection}
-              className="h-8 gap-1 text-xs font-poppins"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New chat
-            </Button>
-          )}
-        </div>
-
-        {/* Right Actions */}
-        <div className="flex items-center gap-3">
-          {activeCollection && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onClearChat}
-              disabled={!canClearChat}
-              className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5"
-              title="Clear Chat History"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear
+        <div className="ml-auto flex items-center gap-2">
+          {canClearChat && (
+            <Button variant="ghost" onClick={onClearChat} className="gap-1.5 px-2.5 text-muted-foreground">
+              <Eraser aria-hidden className="h-4 w-4" />
+              Clear messages
             </Button>
           )}
           {account}
@@ -116,4 +95,4 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+}

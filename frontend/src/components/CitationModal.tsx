@@ -1,110 +1,57 @@
-import React from "react";
-import { X, FileText, Table, Terminal, Hash, Bookmark } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { FileText, Table } from "lucide-react";
+import { placeOf } from "@/components/AnswerText";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Citation } from "@/types";
 
 interface CitationModalProps {
-  citation: Citation | null;
+  citation: Citation;
   onClose: () => void;
+  onOpenDocument?: () => void; // left out when the document is no longer in the chat
 }
 
-export const CitationModal: React.FC<CitationModalProps> = ({ citation, onClose }) => {
-  if (!citation) return null;
-
+/** One source of an answer, or of a key number, whose id is 0. */
+export function CitationModal({ citation, onClose, onOpenDocument }: CitationModalProps) {
+  const isPdf = citation.type === "pdf";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-0">
-      <div className="relative w-full max-w-xl rounded-xl border border-border bg-card shadow-2xl p-6 space-y-4">
-        {/* Modal Header */}
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-foreground">
-              {citation.type === "pdf" ? (
-                <FileText className="h-4 w-4" />
-              ) : citation.type === "csv_row" ? (
-                <Table className="h-4 w-4" />
-              ) : (
-                <Terminal className="h-4 w-4" />
-              )}
+    <Dialog
+      title={citation.source_file}
+      description={citation.id > 0 ? `Source ${citation.id}, ${placeOf(citation).toLowerCase()}` : placeOf(citation)}
+      icon={isPdf ? <FileText className="h-4 w-4" /> : <Table className="h-4 w-4" />}
+      onClose={onClose}
+    >
+      <div className="min-h-0 space-y-4 overflow-y-auto">
+        {/* An answer's query only has its table's internal name here. A key number has its value. */}
+        {(!citation.sql_query || citation.id === 0) && (
+          <section className="space-y-1.5">
+            <h3 className="text-sm font-medium">{isPdf ? "What the page says" : citation.type === "csv_row" ? "What the row says" : "Result"}</h3>
+            <div
+              tabIndex={0}
+              className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 text-sm leading-relaxed"
+            >
+              {citation.snippet}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-poppins text-sm font-bold text-foreground">
-                  Citation [{citation.id}]
-                </h3>
-                <Badge variant="outline" className="text-[10px] font-mono uppercase px-1.5 py-0">
-                  {citation.type.replace("_", " ")}
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground truncate max-w-sm">
-                {citation.source_file}
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            className="h-7 w-7 text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-
-        {/* Citation Metadata Details */}
-        <div className="grid grid-cols-2 gap-2 text-xs bg-muted/40 p-3 rounded-lg border border-border/80">
-          <div className="flex items-center gap-1.5">
-            <Bookmark className="h-3.5 w-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">Location:</span>
-            <span className="font-semibold text-foreground">
-              {citation.type === "pdf"
-                ? `Page ${citation.page_num || "N/A"}`
-                : citation.type === "csv_row"
-                ? `Row ${citation.page_num || "N/A"}`
-                : "PostgreSQL Database"}
-            </span>
-          </div>
-
-          {citation.char_offset !== null && citation.char_offset !== undefined && (
-            <div className="flex items-center gap-1.5">
-              <Hash className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="text-muted-foreground">Char Offset:</span>
-              <span className="font-mono font-medium text-foreground">
-                {citation.char_offset}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* SQL Query if applicable */}
+          </section>
+        )}
         {citation.sql_query && (
-          <div className="space-y-1.5">
-            <h4 className="text-xs font-poppins font-semibold text-foreground flex items-center gap-1">
-              <Terminal className="h-3.5 w-3.5" /> Executed SQL Query
-            </h4>
-            <pre className="p-3 rounded-lg bg-background text-xs font-mono text-foreground overflow-x-auto border border-border">
+          <section className="space-y-1.5">
+            <h3 className="text-sm font-medium">The query that calculated it</h3>
+            <pre
+              tabIndex={0}
+              className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed"
+            >
               <code>{citation.sql_query}</code>
             </pre>
-          </div>
+          </section>
         )}
-
-        {/* Snippet Context */}
-        <div className="space-y-1.5">
-          <h4 className="text-xs font-poppins font-semibold text-foreground">
-            Extracted Ground Truth Snippet:
-          </h4>
-          <div className="p-3 rounded-lg bg-background border border-border text-xs leading-relaxed text-foreground whitespace-pre-wrap max-h-60 overflow-y-auto">
-            {citation.snippet}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end pt-2">
-          <Button variant="outline" size="sm" onClick={onClose} className="text-xs font-poppins">
-            Close
+      </div>
+      {onOpenDocument && (
+        <div className="flex justify-end">
+          <Button variant="outline" onClick={onOpenDocument}>
+            {isPdf ? "Open this page" : "Open the table"}
           </Button>
         </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
-};
+}

@@ -67,6 +67,7 @@ export interface ChatMessage {
   sqlQuery?: string | null;
   isStreaming?: boolean;
   isError?: boolean;
+  canRetry?: boolean; // asking the failed question again could work
   unsaved?: "failed" | "unknown"; // a finished answer that is not saved, or may not be
   timestamp: string;
 }

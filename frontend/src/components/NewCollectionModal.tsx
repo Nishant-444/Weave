@@ -1,126 +1,75 @@
-import React, { useState } from "react";
-import { X, Plus, Database, Loader2 } from "lucide-react";
+import { FormEvent, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
 interface NewCollectionModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  onCreateCollection: (name: string, description?: string) => Promise<void>;
+  onCreateCollection: (name: string) => Promise<void>;
 }
 
-export const NewCollectionModal: React.FC<NewCollectionModalProps> = ({
-  isOpen,
-  onClose,
-  onCreateCollection,
-}) => {
+export function NewCollectionModal({ onClose, onCreateCollection }: NewCollectionModalProps) {
   const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSubmitting) return;
 
     setIsSubmitting(true);
     setError(null);
     try {
-      await onCreateCollection(name.trim(), description.trim() || undefined);
-      setName("");
-      setDescription("");
+      await onCreateCollection(name.trim());
       onClose();
     } catch (err: any) {
-      setError(err.message || "Failed to create the chat");
-    } finally {
+      setError(err.message || "The chat could not be created. Please try again.");
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-0">
-      <div className="relative w-full max-w-md rounded-xl border border-border bg-card shadow-2xl p-6 space-y-4">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-foreground">
-              <Database className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="font-poppins text-sm font-bold text-foreground">
-                New chat
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Each chat has its own documents, which only you can see.
-              </p>
-            </div>
-          </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8">
-            <X className="h-4 w-4" />
+    <Dialog
+      title="New chat"
+      description="Each chat has its own documents, which only you can see."
+      onClose={onClose}
+      initialFocus={nameInput}
+      className="max-w-md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="chat-name" className="text-sm font-medium">
+            Chat name
+          </label>
+          <Input
+            id="chat-name"
+            ref={nameInput}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Financial reports 2024"
+            maxLength={100}
+            required
+            aria-describedby={error ? "chat-name-error" : undefined}
+            className="h-10 text-base sm:text-sm"
+          />
+          {error && (
+            <p id="chat-name-error" role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!name.trim() || isSubmitting} className="gap-1.5">
+            {isSubmitting && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
+            Create chat
           </Button>
         </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {error && (
-            <div className="p-2 rounded bg-destructive/10 border border-destructive/20 text-destructive text-xs">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <label className="text-xs font-poppins font-medium text-foreground">
-              Chat name *
-            </label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Financial Reports 2024"
-              required
-              className="text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-poppins font-medium text-foreground">
-              Description (Optional)
-            </label>
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Quarterly 10-K and 10-Q filings"
-              className="text-xs"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onClose}
-              className="text-xs font-poppins"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!name.trim() || isSubmitting}
-              className="text-xs font-poppins"
-            >
-              {isSubmitting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-              ) : (
-                <Plus className="h-3.5 w-3.5 mr-1" />
-              )}
-              Create chat
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Dialog>
   );
-};
+}

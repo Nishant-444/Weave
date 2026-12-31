@@ -10,19 +10,19 @@ interface ServerNoticeProps {
 export const ServerNotice: React.FC<ServerNoticeProps> = ({ state, onRetry }) => (
   <div
     role="status"
-    className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border bg-muted px-4 py-2 text-xs text-foreground"
+    className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border bg-muted px-4 py-2 text-sm text-foreground"
   >
     {state === "waking" ? (
       <>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        <span>Waking the server. This can take about a minute.</span>
+        <span>Weave is waking up. This can take about a minute.</span>
       </>
     ) : (
       <>
         <AlertCircle className="h-3.5 w-3.5 text-destructive" />
-        <span>The server did not respond.</span>
-        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onRetry}>
-          Retry
+        <span>Weave did not respond.</span>
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
         </Button>
       </>
     )}

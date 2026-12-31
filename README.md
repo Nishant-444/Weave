@@ -22,16 +22,16 @@
 
 ## Demo
 
-A visitor without an account opens the sample chat, and asks about a CSV, then a follow-up, then a PDF. Shown at twice the real speed.
+A visitor without an account opens the sample chat, asks about a CSV, then a follow-up, then a PDF, and opens the page the last answer came from. Shown at twice the real speed.
 
 ![A visitor asks three questions about the sample files and opens the sources](./docs/images/demo.gif)
 
-| Start without an account | Key metrics appear by themselves |
+| Start without an account | Key numbers appear by themselves |
 |---|---|
-| ![The first page, with a place to drop a file](./docs/images/start.png) | ![The sample chat with its metric cards](./docs/images/sample.png) |
+| ![The first page, with a place to drop a file](./docs/images/start.png) | ![The sample chat with its key numbers and suggested questions](./docs/images/sample.png) |
 | **A total calculated by the database** | **The SQL behind it** |
 | ![An answer with the highest total revenue](./docs/images/csv-answer.png) | ![The source of the answer, with the SQL query](./docs/images/csv-source.png) |
-| **A follow-up question, and what was searched for** | **The page behind a PDF answer** |
+| **A follow-up question, and how it was understood** | **The page behind a PDF answer** |
 | ![The answer to "And which one has the lowest?"](./docs/images/follow-up.png) | ![The source of the answer, on page 8](./docs/images/pdf-source.png) |
 
 The company and its numbers are invented.

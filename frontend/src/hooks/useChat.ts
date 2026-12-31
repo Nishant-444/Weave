@@ -61,8 +61,11 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
   const isLoading = collectionId !== undefined && (current === null || current.status === "loading");
   const isStreaming = messages.some((msg) => msg.isStreaming);
 
-  /** Ask a question, and show the answer as it arrives. Returns a message if the question was not sent. */
-  const send = async (query: string): Promise<string | undefined> => {
+  /**
+   * Ask a question, and show the answer as it arrives. Returns a message if the question was not sent.
+   * When it is asked again, failedId is the failed answer, which the new one replaces.
+   */
+  const send = async (query: string, failedId?: string): Promise<string | undefined> => {
     if (current?.status !== "ready" || isStreaming) return;
     const { signal } = session.current;
     const now = new Date().toISOString();
@@ -77,8 +80,10 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
 
     let isComplete = false; // the sources come after the last word
 
+    const failedAt = messages.findIndex((msg) => msg.id === failedId);
+    const replaced = failedAt < 0 ? [] : messages.slice(failedAt - 1, failedAt + 1).map((msg) => msg.id);
     updateMessages((all) => [
-      ...all,
+      ...all.filter((msg) => !replaced.includes(msg.id)),
       { id: questionId, role: "user", content: query, timestamp: now },
       { id: answerId, role: "assistant", content: "", isStreaming: true, timestamp: now },
     ]);
@@ -133,9 +138,10 @@ export function useChat(collectionId: string | undefined, onRefused: (code: stri
         return;
       }
       updateAnswer(() => ({
-        content: err.message || "Unable to retrieve response.",
+        content: err.message || "The answer could not be written.",
         isStreaming: false,
         isError: true,
+        canRetry: !err.code, // a code means a limit, which would refuse it again
       }));
       if (err.code) onRefused(err.code, err.message);
     }

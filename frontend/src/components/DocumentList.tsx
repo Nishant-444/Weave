@@ -1,122 +1,96 @@
-import React from "react";
-import { FileText, Table, Trash2, Eye, HardDrive, Loader2 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { FileText, Loader2, Table, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { DocumentItem } from "@/types";
+import { count } from "@/lib/utils";
 
 interface DocumentListProps {
-  documents: DocumentItem[];
+  documents: DocumentItem[] | null; // null while they load
   onInspectDoc: (doc: DocumentItem) => void;
-  onDeleteDoc: (docId: string) => Promise<void>;
+  onDeleteDoc: (doc: DocumentItem) => void;
   canEdit: boolean;
 }
 
-export const DocumentList: React.FC<DocumentListProps> = ({
-  documents,
-  onInspectDoc,
-  onDeleteDoc,
-  canEdit,
-}) => {
-  const formatFileSize = (bytes: number) => {
-    if (!bytes) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
-  };
+const formatFileSize = (bytes: number) => {
+  if (!bytes) return "0 B";
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  return `${parseFloat((bytes / 1024 ** i).toFixed(1))} ${sizes[i]}`;
+};
 
+export function DocumentList({ documents, onInspectDoc, onDeleteDoc, canEdit }: DocumentListProps) {
   return (
-    <Card className="border-border bg-card shadow-sm flex flex-col flex-1">
-      <CardHeader className="pb-3 pt-4 px-4">
-        <div className="flex items-center justify-between">
-          <CardTitle className="font-poppins text-sm font-semibold flex items-center gap-1.5">
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-            <span>Indexed Documents</span>
-          </CardTitle>
-          <Badge variant="outline" className="text-xs font-mono">
-            {documents.length}
-          </Badge>
+    <section aria-labelledby="documents-heading" className="rounded-xl border border-border bg-card p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+      <div className="px-2 pb-2 pt-1.5">
+        <h2 id="documents-heading" className="font-poppins text-sm font-semibold">
+          Documents{documents && documents.length > 0 && ` (${documents.length})`}
+        </h2>
+        <p className="text-xs text-muted-foreground">Answers in this chat use only these.</p>
+      </div>
+
+      {!documents ? (
+        <div role="status" aria-label="Loading documents" className="space-y-2 p-2">
+          <div className="h-9 animate-pulse rounded-md bg-muted" />
+          <div className="h-9 animate-pulse rounded-md bg-muted" />
         </div>
-        <CardDescription className="text-xs">
-          Answers in this chat use only these documents.
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent className="px-4 pb-4 flex-1 overflow-y-auto max-h-[380px] space-y-2">
-        {documents.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-            <p className="text-xs font-medium">No documents in this chat.</p>
-            {canEdit && <p className="text-[11px] mt-0.5">Upload a PDF or CSV above to begin.</p>}
-          </div>
-        ) : (
-          documents.map((doc) => (
-            <div
-              key={doc.id}
-              className="group flex items-center justify-between p-2.5 rounded-lg border border-border/80 bg-background hover:bg-muted/30 transition-colors"
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground mt-0.5">
-                  {doc.type === "pdf" ? (
-                    <FileText className="h-3.5 w-3.5 text-foreground" />
-                  ) : (
-                    <Table className="h-3.5 w-3.5 text-foreground" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-foreground truncate max-w-[180px]" title={doc.filename}>
+      ) : documents.length === 0 ? (
+        <p className="px-2 py-6 text-center text-sm text-muted-foreground">No documents yet.</p>
+      ) : (
+        <ul>
+          {documents.map((doc) => {
+            const Icon = doc.type === "pdf" ? FileText : Table;
+            const details = (
+              <>
+                <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium" title={doc.filename}>
                     {doc.filename}
-                  </p>
+                  </span>
                   {doc.status === "processing" ? (
-                    <p role="status" className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      Processing...
-                    </p>
-                  ) : doc.status === "failed" ? (
-                    <p className="mt-0.5 text-[11px] text-destructive">
-                      {doc.error || "This file could not be processed."}
-                    </p>
-                  ) : (
-                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-muted-foreground">
-                    <span>
-                      {doc.type === "pdf" ? `${doc.total_pages} pages` : `${doc.total_pages} rows`}
+                    <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
+                      Getting it ready…
                     </span>
-                    <span>•</span>
-                    <span>{doc.chunk_count} chunks</span>
-                    <span>•</span>
-                    <span>{formatFileSize(doc.file_size)}</span>
-                  </div>
+                  ) : doc.status === "failed" ? (
+                    <span className="block text-xs text-destructive">{doc.error || "This file could not be processed."}</span>
+                  ) : (
+                    <span className="block text-xs text-muted-foreground">
+                      {count(doc.total_pages, doc.type === "pdf" ? "page" : "row")}, {formatFileSize(doc.file_size)}
+                    </span>
                   )}
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                  onClick={() => onInspectDoc(doc)}
-                  title={doc.type === "pdf" ? "View Full Extracted Text" : "View SQL Schema & Data"}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                </Button>
+                </span>
+              </>
+            );
+            return (
+              <li key={doc.id} className="flex items-center gap-1">
+                {doc.status === "completed" ? (
+                  <button
+                    type="button"
+                    onClick={() => onInspectDoc(doc)}
+                    aria-label={`Open ${doc.filename}`}
+                    className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted focus-visible:-outline-offset-2"
+                  >
+                    {details}
+                  </button>
+                ) : (
+                  <div className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 px-2 py-1.5">{details}</div>
+                )}
                 {canEdit && (
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => onDeleteDoc(doc.id)}
-                    title="Delete Document"
+                    aria-label={`Delete ${doc.filename}`}
+                    title="Delete"
+                    className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive lg:h-9 lg:w-9"
+                    onClick={() => onDeleteDoc(doc)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4" />
                   </Button>
                 )}
-              </div>
-            </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
-};
+}
