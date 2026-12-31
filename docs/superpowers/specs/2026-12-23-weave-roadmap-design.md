@@ -13,7 +13,7 @@ Weave's promise is answers you can check: totals computed by the database and ci
 ## Goals
 
 - Every total is correct, or fails visibly.
-- AI-written SQL can only read CSV tables in the active collection.
+- AI-written SQL can only read CSV tables in the active collection. It is checked first, and runs on a separate database login.
 - Sources shown under an answer are the ones it used.
 - A new developer can start the app from the README.
 

@@ -5,6 +5,7 @@ Exit code 0: finished, whatever the score. 2: incomplete, so there is no score.
 """
 import argparse
 import json
+import statistics
 import sys
 import time
 from collections.abc import Iterator
@@ -37,8 +38,9 @@ def read_events(response: httpx.Response) -> Iterator[tuple[str, dict]]:
             yield event, json.loads(line.removeprefix("data:"))
 
 
-def upload(client: httpx.Client, collection_id: str, path: Path) -> None:
-    """Upload a file and wait until it is ingested."""
+def upload(client: httpx.Client, collection_id: str, path: Path) -> float:
+    """Upload a file and wait until it is ingested. Returns the seconds it took."""
+    start = time.perf_counter()
     response = client.post("/upload", data={"collection_id": collection_id}, files={"file": (path.name, path.read_bytes())})
     response.raise_for_status()
     job = response.json()
@@ -49,15 +51,16 @@ def upload(client: httpx.Client, collection_id: str, path: Path) -> None:
     with client.stream("GET", f"/ingest/progress/{job['job_id']}") as progress:
         for _, data in read_events(progress):
             if data["stage"] == "done":
-                return
+                return round(time.perf_counter() - start, 2)
             if data["stage"] == "failed":
                 raise IncompleteRun(f"{path.name} was not ingested: {data.get('error')}")
     raise IncompleteRun(f"{path.name}: progress ended early")
 
 
 def ask(client: httpx.Client, collection_id: str, question: str, history: list[dict]) -> dict:
-    """Ask one question, and return the answer with its route and citations."""
+    """Ask one question, and return the answer with its route, citations and times."""
     result = {"answer": "", "route": "", "route_reason": "", "searched_for": "", "citations": []}
+    start, first_token = time.perf_counter(), None
     body = {"query": question, "collection_id": collection_id, "history": history}
     with client.stream("POST", "/chat", json=body) as response:
         for event, data in read_events(response):
@@ -66,13 +69,15 @@ def ask(client: httpx.Client, collection_id: str, question: str, history: list[d
                     route=data["route"], route_reason=data["reason"], searched_for=data.get("standalone_query", ""),
                 )
             elif event == "token":
+                if first_token is None:
+                    first_token = round(time.perf_counter() - start, 2)
                 result["answer"] += data["token"]
             elif event == "citations":
                 result["citations"] = data["citations"]
             elif event == "error":
                 raise IncompleteRun(data["error"])
             elif event == "done":
-                return result
+                return {**result, "seconds_to_first_token": first_token, "seconds": round(time.perf_counter() - start, 2)}
     raise IncompleteRun("The answer ended early")
 
 
@@ -89,17 +94,29 @@ def print_totals(results: list[dict]) -> None:
         print(f"{name}: {sum(not r['failures'] for r in group)}/{len(group)}")
 
 
+def print_times(results: list[dict], ingest_seconds: dict[str, float]) -> None:
+    for filename, seconds in ingest_seconds.items():
+        print(f"{filename} ready after {seconds:.1f} s")
+    for route in ("semantic", "sql"):
+        group = [r for r in results if r["route"] == route]
+        if group:
+            first = statistics.median(r["seconds_to_first_token"] or r["seconds"] for r in group)
+            total = [r["seconds"] for r in group]
+            print(f"{route}: median {first:.1f} s to the first word, {statistics.median(total):.1f} s in total, slowest {max(total):.1f} s")
+
+
 def run(client: httpx.Client, cases: list[dict], delay: float, results_dir: Path) -> int:
     """Ask every question in a temporary collection. Returns the exit code."""
     started = datetime.now().strftime("%Y%m%d-%H%M%S")
     results: list[dict] = []
+    ingest_seconds: dict[str, float] = {}
     collection_id = error = None
     try:
         response = client.post("/collections", json={"name": f"eval-{started}"})
         response.raise_for_status()
         collection_id = response.json()["id"]
         for filename in FIXTURES:
-            upload(client, collection_id, EVALS_DIR / "fixtures" / filename)
+            ingest_seconds[filename] = upload(client, collection_id, EVALS_DIR / "fixtures" / filename)
 
         for number, case in enumerate(cases):
             if number:
@@ -116,13 +133,14 @@ def run(client: httpx.Client, cases: list[dict], delay: float, results_dir: Path
 
     results_dir.mkdir(parents=True, exist_ok=True)
     path = results_dir / f"{started}.json"
-    saved = {"started": started, "complete": error is None, "error": error, "results": results}
+    saved = {"started": started, "complete": error is None, "error": error, "ingest_seconds": ingest_seconds, "results": results}
     path.write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
 
     if error:
         print(f"INCOMPLETE after {len(results)} of {len(cases)} questions, so there is no score: {error}")
     else:
         print_totals(results)
+        print_times(results, ingest_seconds)
     print(f"Saved to {path}")
     return 2 if error else 0
 

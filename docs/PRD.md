@@ -4,6 +4,18 @@
 
 > This document covers the original build. For what comes next, see the [roadmap](superpowers/specs/2026-12-23-weave-roadmap-design.md), which also replaces section 9 (Git Workflow).
 
+> **Status, 2026-12-31:** everything in sections 3 to 8 is built, except where this table says otherwise. The [README](../README.md) describes Weave as it is now.
+>
+> | This document | As built |
+> |---|---|
+> | `sentence-transformers` | `fastembed` (ONNX) with the same model and vectors, to fit in 512 MB |
+> | Gemini 2.5 Flash, Groq Llama/Kimi | Gemini 3.5 Flash-Lite, Groq `gpt-oss-120b` |
+> | Supabase | Neon in development; any PostgreSQL 16 or later with pgvector works |
+> | Vector retrieval only | Vector and keyword search combined |
+> | Pandas loads CSVs | A parser of its own, which reads every row to choose the column types |
+> | No accounts | Sign-in, one owner per collection, saved chats and a guest trial |
+> | SQL runs on the main connection | A parser-based check, a role per collection, and a separate database login |
+
 ---
 
 ## 1. Goal
@@ -166,13 +178,13 @@ All access goes through a thin, hand-written data layer (`asyncpg`/`psycopg`, ra
 
 ## 11. Success Criteria ("Wow" Checklist)
 
-- [ ] Any PDF renders fully, with real page-accurate citations
-- [ ] CSV aggregation questions return correct computed numbers, not hallucinations
-- [ ] Insights auto-appear on dashboard without being asked
-- [ ] Multiple collections (e.g. "Vyntics") stay fully isolated
-- [ ] Chat streams token-by-token, feels instant
+- [x] Any PDF renders fully, with real page-accurate citations (the evaluation checks the cited page; large and scanned PDFs are not measured yet)
+- [x] CSV aggregation questions return correct computed numbers, not hallucinations
+- [x] Insights auto-appear on dashboard without being asked
+- [x] Multiple collections (e.g. "Vyntics") stay fully isolated
+- [ ] Chat streams token-by-token, feels instant (it streams, but the first word takes seconds: see the [response times](../backend/evals/README.md#response-times))
 - [ ] Every line of code explainable with no framework hand-waving
-- [ ] Clean PR history, one atomic feature per PR
+- [ ] Clean PR history, one atomic feature per PR (replaced: work goes directly on `main`, with one commit per change)
 
 ---
 

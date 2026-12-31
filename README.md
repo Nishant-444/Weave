@@ -20,6 +20,55 @@
 
 ---
 
+## Demo
+
+A visitor without an account opens the sample chat, and asks about a CSV, then a follow-up, then a PDF. Shown at twice the real speed.
+
+![A visitor asks three questions about the sample files and opens the sources](./docs/images/demo.gif)
+
+| Start without an account | Key metrics appear by themselves |
+|---|---|
+| ![The first page, with a place to drop a file](./docs/images/start.png) | ![The sample chat with its metric cards](./docs/images/sample.png) |
+| **A total calculated by the database** | **The SQL behind it** |
+| ![An answer with the highest total revenue](./docs/images/csv-answer.png) | ![The source of the answer, with the SQL query](./docs/images/csv-source.png) |
+| **A follow-up question, and what was searched for** | **The page behind a PDF answer** |
+| ![The answer to "And which one has the lowest?"](./docs/images/follow-up.png) | ![The source of the answer, on page 8](./docs/images/pdf-source.png) |
+
+The company and its numbers are invented.
+
+---
+
+## Results
+
+Measured on 2026-12-31 with `gemini-3.5-flash-lite`. The scores, times and search results can be repeated with the commands in [the evaluation](./backend/evals/README.md).
+
+| Answer quality | Run 1 | Run 2 | Run 3 | Total |
+|---|---|---|---|---|
+| Questions about a PDF, with the right page cited | 12/12 | 12/12 | 12/12 | **36/36** |
+| Calculations and lookups in a CSV | 11/11 | 11/11 | 11/11 | **33/33** |
+| Questions whose answer is not in the files | 2/2 | 2/2 | 2/2 | **6/6** |
+| **All** | **25/25** | **25/25** | **25/25** | **75/75** |
+
+| Finding the right PDF page (9 questions) | First result | In the first 3 | Mean reciprocal rank |
+|---|---|---|---|
+| Vector search | 89% | 89% | 0.92 |
+| Keyword search | 67% | 100% | 0.83 |
+| **Both combined (used by Weave)** | **89%** | **100%** | **0.93** |
+
+| Speed and size | |
+|---|---|
+| PDF answer, median and 95th percentile | 8.9 s, 12.4 s |
+| CSV answer, median and 95th percentile | 11.6 s, 17.1 s |
+| 8-page PDF ready for questions | 7 s |
+| 250-row CSV ready for questions | 14 s |
+| Peak memory of the backend | 289 MB on Windows |
+| Backend tests | 292, of which 1 needs a model download and is skipped |
+| Hostile or invalid SQL queries refused in the tests | 26 of 26 |
+
+**How to read this:** the questions are direct and the two files are small, so full marks show that nothing basic is broken, not that every document works. The times come from a laptop whose database is in another country: one database call takes about 0.3 s, and an answer needs many. A server next to its database should be faster, which has not been measured.
+
+---
+
 ## Project Overview
 
 **Weave** is an enterprise-grade, framework-free Retrieval-Augmented Generation (RAG) and document intelligence platform engineered for high accuracy across both unstructured documents (complex multi-page PDFs) and structured tabular datasets (CSVs).
@@ -43,6 +92,8 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
   - Automatic pre-stream failover to Groq (`openai/gpt-oss-120b`) upon rate limits (`429`, `RESOURCE_EXHAUSTED`) or overload (`503`, `UNAVAILABLE`).
 - **Proactive Insight Cards**: Each upload shows its key numbers above the chat. PDF values use one LLM request and are kept only if they appear in the source text; CSV totals and averages are calculated in SQL with no LLM.
 - **Private Accounts**: People sign in with Clerk. Each collection (called a chat on the page) has one owner, and nobody else can read, change or detect it.
+- **Guest Trial**: Visitors try one file of their own or the sample, with 3 questions and no account. Signing up keeps their chat.
+- **Isolated AI SQL**: Generated SQL is checked, then run on a separate database login that cannot read documents, chats or accounts.
 - **Real-time Server-Sent Events (SSE)**: Full token-by-token streaming and live multi-stage ingestion progress tracking (`parsing` → `chunking`/`storing` → `embedding` → `extracting_insights` → `done`).
 - **Minimalist Modern Frontend**: Built with React 18, TypeScript, Vite, Tailwind CSS, and shadcn/ui. Includes full-text PDF viewer, CSV tabular preview, token-streaming chat, and an interactive citation inspection drawer.
 
@@ -146,20 +197,20 @@ Built without bloated orchestration wrappers (no LangChain or LlamaIndex), Weave
 
 | Layer | Technology | Version | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Backend API** | FastAPI (Python) | `0.115.0` | Asynchronous REST & Server-Sent Events (SSE) streaming API |
+| **Backend API** | FastAPI (Python) | `0.141.1` | Asynchronous REST & Server-Sent Events (SSE) streaming API |
 | **Package Manager** | `uv` (Astral) | `0.4+` | Blazing-fast Rust package manager & deterministic lockfile (`uv.lock`) |
-| **Database Pool** | `asyncpg` | `0.29.0` | Raw SQL connection pool with statement caching control for poolers |
+| **Database Pool** | `asyncpg` | `0.31.0` | Raw SQL connection pool with statement caching control for poolers |
 | **Sign-in** | Clerk + PyJWT | `@clerk/react 6` | Sign-up, sign-in and account menu; the backend checks session tokens locally |
 | **Database** | PostgreSQL | `16+` | Relational multi-tenant document and metadata storage |
 | **Vector Database** | `pgvector` | `0.8.0+` | HNSW cosine similarity indexing (`<=>`) for dense vectors |
-| **Embeddings** | `fastembed` (ONNX) | `0.7.0+` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
-| **PDF Extraction** | PyMuPDF (`fitz`) | `1.24.0+` | Fast structural text, page offset, and layout extraction |
-| **OCR Fallback** | Tesseract OCR + `pytesseract` | `0.3.10` | Automatic optical character recognition for scanned/image pages |
+| **Embeddings** | `fastembed` (ONNX) | `0.10.0` | Local `all-MiniLM-L6-v2` (384-dimensional dense vectors) |
+| **PDF Extraction** | PyMuPDF (`fitz`) | `1.28.2` | Fast structural text, page offset, and layout extraction |
+| **OCR Fallback** | Tesseract OCR + `pytesseract` | `0.3.13` | Automatic optical character recognition for scanned/image pages |
 | **Primary LLM** | Google Gemini (`gemini-3.5-flash-lite`) | API v1 | Fast, low-latency reasoning and token streaming |
 | **Fallback LLM** | Groq (`openai/gpt-oss-120b`) | API v1 | Automatic pre-stream failover when Gemini is rate limited (`429`) or overloaded (`503`) |
 | **Frontend Framework**| React 18 + Vite | `18.3.1` | Ultra-fast single-page client with hot module replacement |
-| **Language** | TypeScript | `5.9.3` | End-to-end type safety across components and API contracts |
-| **Styling & UI** | Tailwind CSS + shadcn/ui | `3.4.0` | Minimalist off-white and dark responsive design system |
+| **Language** | TypeScript | `5.6.3` | End-to-end type safety across components and API contracts |
+| **Styling & UI** | Tailwind CSS + shadcn/ui | `3.4.19` | Minimalist off-white and dark responsive design system |
 | **Containerization** | Docker + Docker Compose | Multi-stage | Isolated container orchestration for database, backend, and frontend |
 
 ---
@@ -200,29 +251,29 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `id` (UUID, Primary Key)
    - `collection_id` (UUID, Foreign Key → `collections.id` ON DELETE CASCADE)
    - `filename` (TEXT)
-   - `file_type` (TEXT: `'pdf'` | `'csv'`)
-   - `total_pages` / `row_count` (INT)
-   - `created_at` (TIMESTAMPTZ)
+   - `type` (TEXT: `'pdf'` | `'csv'`)
+   - `status` (TEXT: `'processing'` | `'completed'` | `'failed'`), `error` (TEXT)
+   - `total_pages` (INT: pages of a PDF, or rows of a CSV), `file_size` (INT)
+   - `uploaded_at` (TIMESTAMPTZ)
 3. **`document_pages`**: Page-level full text for PDF document inspection.
    - `id` (UUID, Primary Key)
-   - `document_id` (UUID, Foreign Key → `documents.id` ON DELETE CASCADE)
-   - `page_number` (INT)
-   - `page_text` (TEXT)
+   - `document_id`, `collection_id` (UUID, together a Foreign Key → `documents` ON DELETE CASCADE)
+   - `page_num` (INT)
+   - `text` (TEXT)
 4. **`chunks`**: Vector table storing dense text representations.
    - `id` (UUID, Primary Key)
-   - `document_id` (UUID, Foreign Key → `documents.id` ON DELETE CASCADE)
-   - `collection_id` (UUID, Foreign Key → `collections.id` ON DELETE CASCADE)
-   - `chunk_index` (INT)
-   - `chunk_type` (TEXT: `'pdf_chunk'` | `'csv_row'`)
+   - `document_id`, `collection_id` (UUID, together a Foreign Key → `documents` ON DELETE CASCADE, so a chunk cannot belong to another collection than its document)
+   - `source_file` (TEXT)
+   - `type` (TEXT: `'pdf'` | `'csv_row'`)
+   - `page_num` (INT: page of a PDF, or row of a CSV), `char_offset` (INT)
    - `content` (TEXT)
    - `embedding` (`vector(384)`, Indexed via `HNSW` with Cosine distance `<=>`)
    - `search_vector` (`tsvector`, generated from `content`, Indexed via `GIN`)
-   - `metadata` (JSONB: `page_num`, `char_offset`, `row_num`, `is_toc`, `is_front_matter`)
 5. **`csv_tables`**: Registry of dynamic SQL aggregation tables.
    - `id` (UUID, Primary Key)
-   - `document_id` (UUID, Foreign Key → `documents.id` ON DELETE CASCADE)
-   - `collection_id` (UUID, Foreign Key → `collections.id` ON DELETE CASCADE)
+   - `document_id`, `collection_id` (UUID, together a Foreign Key → `documents` ON DELETE CASCADE)
    - `table_name` (TEXT: `csv_doc_<doc_id_hex>`)
+   - `row_count` (INT)
    - `column_definitions` (JSONB: column names and inferred SQL types)
 6. **`csv_doc_<id_hex>`**: Dynamic typed PostgreSQL tables generated per CSV file with clean headers, numeric precision, and sanitized column types.
 7. **`messages`**: Saved chats. A question and its answer are saved together, once the answer is complete.
@@ -240,8 +291,12 @@ The database is built on PostgreSQL with strict relational integrity and multi-t
    - `token_hash` (TEXT: SHA-256; the token itself is only in the visitor's browser)
    - `questions_used`, `uploads_used` (INT)
    - `created_at`, `expires_at` (TIMESTAMPTZ)
-   - `claimed_by` (TEXT: the user who signed up and got the trial's data)
+   - `claimed_by` (TEXT: the user who signed up and got the trial's data), `claimed_collection` (UUID: the chat they got)
 9. **`usage_counts`**: Daily counts behind the [limits](#guest-trial-and-limits). The per-minute count is only in memory.
+10. **`insights`**: The metric cards above a chat.
+    - `document_id`, `collection_id` (UUID), `position` (INT)
+    - `metric`, `value` (TEXT), `type` (TEXT: `'pdf'` | `'sql_query'`)
+    - `page_num` (INT) and `snippet` (TEXT) for the source, `sql_query` (TEXT) for CSVs
 
 ---
 
@@ -321,7 +376,7 @@ GET    /                      - Root service identification endpoint
 
 ### Why Dual-Provider LLM Resilience (Gemini 3.5 Flash-Lite -> Groq)?
 - **High Availability Under Quota Limits:** Free-tier or standard LLM APIs frequently throw `429 Too Many Requests` during burst traffic, or `503 Unavailable` when a model is overloaded.
-- **Seamless Failover:** If Gemini returns a rate-limit or overload error, the resilience layer catches the exception before opening the SSE stream, seamlessly switching the request to Groq (`openai/gpt-oss-120b` or `llama-3.3-70b-versatile`) with zero user interruption.
+- **Seamless Failover:** If Gemini returns a rate-limit or overload error, the resilience layer catches the exception before opening the SSE stream, seamlessly switching the request to Groq (`openai/gpt-oss-120b`) with zero user interruption.
 
 ### Why Local Embeddings with `fastembed` (`all-MiniLM-L6-v2`)?
 - **Zero Embedding API Costs:** Embedding 1,000+ CSV rows or 700-page textbooks via paid APIs creates recurring latency and API costs.
@@ -659,7 +714,9 @@ GitHub runs these on every push to `main`.
 
 ### Answer quality
 
-Weave answered **25 of 25** test questions correctly on 2026-12-26, using `gemini-3.5-flash-lite`: 12/12 about a PDF, 11/11 about a CSV, and 2/2 whose answers are not in the files. The run before it scored 24: for the follow-up "And in the quarter after that?", the generated SQL added up every later quarter. The prompts now say what such a period means, but AI answers vary, so a single run does not prove that it cannot happen again. Five questions are asked in the middle of a conversation. Each answer is checked in code for the right value and the right source. The questions cover two small sample files. See [the evaluation](./backend/evals/README.md) to run it yourself.
+Weave answered **75 of 75** questions correctly in three runs on 2026-12-31: see [Results](#results). An earlier run, on 2026-12-26, scored 24 of 25: for the follow-up "And in the quarter after that?", the generated SQL added up every later quarter. The prompts now say what such a period means, but AI answers vary, so this does not prove that it cannot happen again.
+
+Each answer is checked in code, not by an LLM, for the right value and the right source. Five questions are asked in the middle of a conversation. See [the evaluation](./backend/evals/README.md) for all scores and response times, and to run it yourself.
 
 ---
 
@@ -675,9 +732,9 @@ Not ready yet: `render.yaml` still describes the old read-only demo, and the ste
 Weave/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                     # Route endpoints (chat, messages, collections, documents, health, ingest)
-│   │   ├── core/                    # Settings, sign-in, ownership & asyncpg database pool
-│   │   ├── db/                      # Schema, database roles for CSV questions, assign_owner command
+│   │   ├── api/                     # Route endpoints (chat, messages, collections, documents, insights, ingest, guest, webhooks, health)
+│   │   ├── core/                    # Settings, sign-in, ownership, guests, usage limits & asyncpg database pools
+│   │   ├── db/                      # Schema, database login and roles for CSV questions, deletion, assign_owner and load_sample commands
 │   │   ├── models/                  # Pydantic data contracts (chat, citations, documents, jobs)
 │   │   ├── services/
 │   │   │   ├── chat_history.py      # Saves chats, and reads them for follow-up questions
@@ -686,6 +743,7 @@ Weave/
 │   │   │   ├── csv_parser.py        # Type inference, column sanitization, row serializer
 │   │   │   ├── embedding.py         # 384-dim fastembed (ONNX) batch embedder
 │   │   │   ├── ingest_pipeline.py   # PDF extraction orchestrator
+│   │   │   ├── ingest_queue.py      # Processes one file at a time
 │   │   │   ├── insights.py          # Key metrics for dashboard cards, verified against the source
 │   │   │   ├── job_manager.py       # SSE progress tracking pub/sub
 │   │   │   ├── pdf_parser.py        # PyMuPDF extractor + Tesseract OCR fallback
@@ -696,7 +754,7 @@ Weave/
 │   │   │   └── sql_engine.py        # Text-to-SQL generation & Postgres execution
 │   │   ├── llm.py                   # Dual LLM resilience layer (Gemini -> Groq failover)
 │   │   └── main.py                  # FastAPI application entrypoint & lifespan
-│   ├── evals/                       # 25 questions with known answers, and their scoring
+│   ├── evals/                       # 25 questions with known answers, their scoring, and a search comparison
 │   ├── tests/                       # Unit tests
 │   ├── Dockerfile                   # Production backend container with Tesseract & uv
 │   ├── pyproject.toml               # Project metadata & dependency definitions
@@ -706,7 +764,7 @@ Weave/
 │   ├── src/
 │   │   ├── components/              # UI components & modals (ChatPanel, DocumentList, etc.)
 │   │   ├── hooks/                   # useChat: loads, sends and clears one saved chat
-│   │   ├── lib/                     # Dynamic API helper & utilities
+│   │   ├── lib/                     # API helper, guest trial, server wake-up & event stream
 │   │   ├── types/                   # TypeScript interface definitions
 │   │   ├── App.tsx                  # Main layout & state orchestrator
 │   │   ├── AuthGate.tsx             # Sign-in, and the app for the current user
@@ -716,7 +774,8 @@ Weave/
 │   ├── package.json
 │   ├── tailwind.config.js
 │   └── vite.config.ts
-├── render.yaml                      # Public demo backend on Render
+├── docs/                            # PRD, roadmap, launch plan & the images above
+├── render.yaml                      # Old demo settings, to be updated for the launch
 ├── docker-compose.yml               # Local 3-tier container orchestration
 ├── .gitignore
 └── README.md
@@ -728,8 +787,10 @@ Weave/
 
 ### Current Constraints
 1. **Single-Node Ingestion:** Files are processed one at a time inside the server. If it restarts, unfinished files are marked as failed and must be uploaded again. Run only one server process.
-2. **Single-Table SQL Queries:** Text-to-SQL currently operates across tables in the same collection; cross-document SQL joins are planned.
+2. **SQL Within One Chat:** A CSV question can use every CSV table of its chat, but never those of another chat. Joining several CSVs is allowed, but the evaluation does not test it.
 3. **Local Embedding CPU Bounds:** Embeddings run locally on CPU; cold starts take ~2-3 seconds for model loading.
+4. **Collections share one SQL login:** SQL that got past the guard could still reach another collection's CSV tables, but no documents, chats or accounts.
+5. **Small evaluation:** 25 direct questions about two small files. Long, messy or scanned documents are not measured.
 
 ### Planned Enhancements (v2.0)
 - Cross-encoder re-ranking (`FlashRank` / `bge-reranker-small`) for refined top-k precision.
@@ -748,4 +809,8 @@ Repository: [Weave](https://github.com/Nishant-444/Weave)
 
 ## Other Documentation
 
-- **[PRD](./docs/PRD.md)** - Product Requirements Document & architectural specifications
+- **[Evaluation](./backend/evals/README.md)** - Scores, response times and how to repeat them
+- **[Roadmap](./docs/superpowers/specs/2026-12-23-weave-roadmap-design.md)** - What is done and what is next
+- **[Accounts and guest trial](./docs/superpowers/specs/2026-12-26-accounts-and-chats-design.md)** - Design of sign-in, saved chats and limits
+- **[Launch plan](./docs/superpowers/plans/2026-12-26-accounts-step-4-launch.md)** - The steps that are left before Weave is public
+- **[PRD](./docs/PRD.md)** - The original requirements, and what was built differently

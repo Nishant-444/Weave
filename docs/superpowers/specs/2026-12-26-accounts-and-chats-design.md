@@ -1,7 +1,7 @@
 # Weave: Accounts, Saved Chats and Guest Trial
 
 **Date:** 2026-12-26
-**Status:** Approved by Nishant on 2026-12-26
+**Status:** Approved by Nishant on 2026-12-26. Steps 1 to 3 are built; the launch is on hold. Updated 2026-12-31.
 **Replaces:** the read-only demo in Part 5 of the roadmap (`2026-12-23-weave-roadmap-design.md`)
 
 Items marked **(call)** were not discussed. They are proposals, open to change.
@@ -93,6 +93,7 @@ Every request is made by one of:
 
 - Each collection with a CSV gets a PostgreSQL role without login, which may only `SELECT` from that collection's CSV tables. Uploading a CSV adds the permission, and deleting the collection drops the role.
 - `fetch_all_readonly` switches to that role inside its existing read-only transaction.
+- **Added on 2026-12-31:** this runs on a separate connection with its own login (`SQL_DATABASE_URL`), because SQL can leave a role with `set_config`. The login can only switch to these roles, so leaving one does not give access to documents, chats or accounts.
 - The existing SQL check stays as the first layer.
 - **Try this on Neon first.** If Neon does not allow it, stop and bring the choice back to Nishant.
 

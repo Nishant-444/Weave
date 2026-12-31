@@ -98,6 +98,10 @@ class RunnerTests(unittest.TestCase):
         [saved] = self.saved
         self.assertTrue(saved["complete"])
         self.assertEqual([r["answer"] for r in saved["results"]], ["35 [1]", "7 [1]"])
+        for result in saved["results"]:
+            self.assertLessEqual(result["seconds_to_first_token"], result["seconds"])
+        self.assertEqual(set(saved["ingest_seconds"]), set(run.FIXTURES))
+        self.assertIn("sql: median", self.output.getvalue())
         self.assert_collection_deleted()
 
     def test_history_is_sent_and_the_searched_question_is_saved(self):
