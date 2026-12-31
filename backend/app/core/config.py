@@ -3,6 +3,8 @@ from typing import Annotated, List, Optional, Union
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 import json
+import re
+from urllib.parse import unquote, urlsplit
 
 
 class Settings(BaseSettings):
@@ -44,6 +46,11 @@ class Settings(BaseSettings):
         repr=False,  # holds the password
         description="PostgreSQL / Supabase connection string with pgvector support",
     )
+    sql_database_url: Optional[str] = Field(
+        default=None,
+        repr=False,  # holds the password
+        description="The same database with a login of its own, which runs AI-written SQL. Weave creates the login.",
+    )
     
     # api
     gemini_api_key: SecretStr = Field(description="Google Gemini API key")
@@ -77,6 +84,27 @@ class Settings(BaseSettings):
             raise ValueError("LOCAL_USER_ID lets everyone in without signing in, so it needs APP_ENV=development")
         return self
 
+    @property
+    def sql_user(self) -> Optional[str]:
+        """The login in SQL_DATABASE_URL."""
+        return unquote(urlsplit(self.sql_database_url).username or "") if self.sql_database_url else None
+
+    @property
+    def sql_password(self) -> Optional[str]:
+        return unquote(urlsplit(self.sql_database_url).password or "") if self.sql_database_url else None
+
+    @model_validator(mode="after")
+    def ai_sql_has_its_own_login(self) -> "Settings":
+        if not self.sql_database_url:
+            if self.app_env != "development":
+                raise ValueError("SQL_DATABASE_URL is required, unless APP_ENV=development")
+            return self
+        if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", self.sql_user) or not self.sql_password:
+            raise ValueError("SQL_DATABASE_URL needs a user name of a-z, 0-9 and _, and a password")
+        if self.sql_user == unquote(urlsplit(self.database_url).username or ""):
+            raise ValueError("SQL_DATABASE_URL needs another user than DATABASE_URL")
+        return self
+
     @field_validator("cors_origins", "clerk_authorized_parties", mode="before")
     @classmethod
     def assemble_addresses(cls, v: Union[str, List[str]]) -> List[str]:
@@ -96,6 +124,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,  # the input holds passwords and API keys
     )
 
 

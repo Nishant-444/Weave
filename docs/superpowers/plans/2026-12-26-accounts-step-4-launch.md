@@ -19,6 +19,7 @@ Nishant decided on 2026-12-26 to leave deployment out for now. The code is done 
 ## Built differently from this plan
 
 - **Task 1:** claimed `guests` rows are deleted too, first, in the same order as claiming a trial. Only IDs that start with `user_` are accepted, so a message can never delete the sample. The setting is `CLERK_WEBHOOK_SECRET`, and without it every message is refused. The signature is also tested with an example made by Svix. Not checked with a real message from Clerk, which needs a public address.
+- **Task 1b:** one shared login for all collections, so `sql_guard` is still what keeps collections apart. Weave creates the login from `SQL_DATABASE_URL`, refuses one with other rights, and needs it unless `APP_ENV=development`. The full attack was run on a local PostgreSQL 16, with `ts_stat` instead of `query_to_xml`: it read `documents` before the change and was refused after it. On the real development database, connected as that login, the CSV tables were readable and the same attack on `documents`, `messages`, `guests` and `chunks` was refused.
 - **Task 2:** this is in `apiFetch`, for every request. The text is "Weave was asleep or could not be reached. Please send that again.", because the page cannot tell the two apart.
 - **Two servers at once:** a new server still marks the old one's unfinished file as failed. The old one can no longer complete it, so the person sees that they must upload it again.
 
@@ -81,8 +82,8 @@ Found by the review of step 3, and fixed after it:
 
 Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query with `set_config`, so only the SQL check prevents it. The independent review of step 1 then found a way past that check (now fixed), so do this task before anyone else can use Weave.
 
-- [ ] **Step 1: Run AI-written SQL on a separate connection**, logged in as its own database user (`SQL_DATABASE_URL`). That user owns nothing and has no rights except to switch to the collection roles, so leaving a role gives it nothing. It can still switch to another collection's role, so first decide with Nishant whether that is enough, or whether each collection needs its own login.
-- [ ] **Step 2: Check on the real database**, rolled back: after `set_config('role', 'none', true)`, reading `documents` through `query_to_xml` fails.
+- [x] **Step 1: Run AI-written SQL on a separate connection**, logged in as its own database user (`SQL_DATABASE_URL`). That user owns nothing and has no rights except to switch to the collection roles, so leaving a role gives it nothing. It can still switch to another collection's role, so first decide with Nishant whether that is enough, or whether each collection needs its own login.
+- [x] **Step 2: Check on the real database**, rolled back: after `set_config('role', 'none', true)`, reading `documents` through `query_to_xml` fails.
 
 ### Task 2: Survive a sleeping server
 
@@ -96,7 +97,7 @@ Found while building step 1: `SET LOCAL ROLE` can be undone from inside a query 
 
 **Files:** Modify `render.yaml`, `frontend/vercel.json`, `README.md`; Create `frontend/public/privacy.html`
 
-- [ ] **Step 1: `render.yaml`:** remove the demo settings, rename the service `weave-api`, and add the new limits. Mark the Clerk settings, database address, API keys and `CORS_ORIGINS` as `sync: false`.
+- [ ] **Step 1: `render.yaml`:** remove the demo settings, rename the service `weave-api`, and add the new limits. Mark the Clerk settings, both database addresses (`DATABASE_URL` and `SQL_DATABASE_URL`), API keys and `CORS_ORIGINS` as `sync: false`.
 - [ ] **Step 2: Privacy page**, linked from the upload notice and the footer: what is stored (including chats, whose sources keep a short piece of a document's text after the document is deleted, until the chat is cleared), for how long, who receives the text (Google or Groq, Clerk, Neon, Render, Vercel), how to delete an account, and a contact address that you choose. It must match the Gemini decision above. It is a plain description, not legal advice.
 - [ ] **Step 3 (you): Neon:** a new project for production, in the region nearest to Render's. It must run PostgreSQL 16 or later. Repeat step 1's database role check there; the database user needs `CREATEROLE`.
 - [ ] **Step 4 (you): Google and Groq:** a new Google project and new keys for Weave only, because limits are shared by everything in a project. Check its limits in AI Studio, and adjust `AI_REQUESTS_PER_DAY` and `AI_REQUESTS_PER_MINUTE` to about 90% and 80% of them.

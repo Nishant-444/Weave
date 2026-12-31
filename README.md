@@ -345,7 +345,9 @@ GET    /                      - Root service identification endpoint
    - Queries run in a read-only PostgreSQL transaction with a 10-second statement timeout.
 3. **A Database Role per Collection (`sql_roles.py`):**
    - Generated SQL runs as a role that can only read that collection's CSV tables, so a query on any other table is refused by the database too.
-   - This does not replace the guard: SQL that could call `set_config` would be able to leave the role. The guard rejects that function, like every function it does not know.
+   - It runs on a separate connection with its own login (`SQL_DATABASE_URL`), which can only switch to these roles. SQL that leaves its role can therefore not read documents, chats or accounts. Weave creates this login, and refuses to use it if it has any other rights.
+   - This does not replace the guard: SQL that could call `set_config` would be able to switch to another collection's role. The guard rejects that function, like every function it does not know.
+   - Without `SQL_DATABASE_URL`, Weave only starts with `APP_ENV=development`, and uses the main login.
    - The database user in `DATABASE_URL` needs permission to create roles (`CREATEROLE`).
 4. **Ownership (`auth.py`, `ownership.py`):**
    - Clerk session tokens are checked with Clerk's public key: signature, expiry, issuer and the page they were made for.
@@ -504,6 +506,7 @@ uv sync
 # Configure environment
 cp .env.example .env   # Windows: copy .env.example .env
 # Edit .env with your DATABASE_URL, GEMINI_API_KEY, and the Clerk settings or LOCAL_USER_ID
+# Recommended: also set SQL_DATABASE_URL, so that AI-written SQL gets its own database login
 
 # Start FastAPI development server
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001

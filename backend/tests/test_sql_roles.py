@@ -1,11 +1,13 @@
 """AI-written SQL runs as a role that can read only one collection's CSV tables."""
 import unittest
+from types import SimpleNamespace
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 import asyncpg
 
+from app.core import database as database_module
 from app.core.database import Database
 from app.db import schema, sql_roles
 from app.services import csv_ingest_pipeline, ingest_queue
@@ -14,6 +16,15 @@ COLLECTION = UUID(int=1)
 DOCUMENT = UUID(int=2)
 ROLE = "weave_c_00000000000000000000000000000001"
 CSV_TABLE = f"csv_doc_{DOCUMENT.hex}"
+
+
+def setUpModule():
+    """Without a login for AI-written SQL, whatever the local .env says. test_sql_login.py covers the login."""
+    without_login = SimpleNamespace(sql_database_url=None, sql_user=None)
+    for module in (database_module, sql_roles):
+        patcher = patch.object(module, "get_settings", lambda: without_login)
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 class FakeConnection:

@@ -33,7 +33,8 @@ NOTHING = {"clerk_jwt_key": None, "clerk_issuer": None, "clerk_authorized_partie
 
 def settings(**values):
     """Settings that ignore the local .env."""
-    defaults = {"app_env": "development", "database_url": "postgresql://x", "gemini_api_key": "x"}
+    defaults = {"app_env": "development", "database_url": "postgresql://x", "sql_database_url": "postgresql://s:p@x",
+                "gemini_api_key": "x"}
     return Settings(_env_file=None, **{**defaults, **NOTHING, **values})
 
 
